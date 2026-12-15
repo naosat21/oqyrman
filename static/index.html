@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111318">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Oqyrman">
+  <title>Oqyrman</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <script src="/theme.js"></script>
+  <link rel="preload" href="/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/inter-cyrillic-ext.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/literata-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-shelf" viewBox="0 0 24 24"><path d="M3 20h18M6 20V7h3v13M10 20V4h3v16M14.5 20l2-12.5 3 .5-2 12"/></symbol>
+      <symbol id="i-arrange" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
+      <symbol id="i-quote" viewBox="0 0 24 24"><path d="M5 11h4v6H5v-6c0-3 1-5 4-6M15 11h4v6h-4v-6c0-3 1-5 4-6"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+      <symbol id="i-magic" viewBox="0 0 24 24"><path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+      <symbol id="i-retake" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+      <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/></symbol>
+      <symbol id="i-size" viewBox="0 0 24 24"><path d="M4 20V10M9 20V4M14 20v-8M19 20V7"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+      <symbol id="i-hall" viewBox="0 0 24 24"><path d="M6 19v-6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6M4 13a2 2 0 0 1 2 2v4h12v-4a2 2 0 0 1 4 0v5H2v-5a2 2 0 0 1 2-2zM12 3c1.5 1.5 2 2.6 2 3.5a2 2 0 0 1-4 0c0-.9.5-2 2-3.5z"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+      <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2c3 3.5 6 6.5 6 11a6 6 0 0 1-12 0c0-2.5 1-4.5 3-6 0 2 1 3 2 3 0-3-.5-5 1-8z"/></symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+      <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6A17.4 17.4 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.2"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
+    </defs>
+  </svg>
+
+  <section id="auth" class="auth" hidden>
+    <div class="auth-art" aria-hidden="true">
+      <div class="mini-shelf"><i></i><i></i><i></i><i></i><i></i><b></b></div>
+    </div>
+    <header class="auth-bar">
+      <div id="authLang" class="lang-pill" role="group" aria-label="Язык">
+        <button type="button" data-lang="kk" lang="kk">Қаз</button><button type="button" data-lang="ru" lang="ru">Рус</button>
+      </div>
+      <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+    </header>
+    <div class="auth-card">
+      <h1 class="brand">Oqyrman</h1>
+      <p class="sub">Домашняя библиотека и общий читальный зал: корешки, обложки, заметки, цитаты и чтение вместе.</p>
+      <div id="googleBox" class="google-box" hidden></div>
+      <div id="passwordBox" hidden>
+        <div id="authSeg" class="seg">
+          <button type="button" data-mode="login" class="on">Вход</button>
+          <button type="button" data-mode="register">Регистрация</button>
+        </div>
+        <form id="authForm" class="form" novalidate>
+          <div class="field" id="nameField" hidden>
+            <label for="authName">Имя</label>
+            <input id="authName" name="name" autocomplete="nickname" maxlength="40" enterkeyhint="next" aria-describedby="nameErr">
+            <small id="nameErr" class="field-error" role="alert" hidden></small>
+          </div>
+          <div class="field">
+            <label for="authEmail">Email</label>
+            <input id="authEmail" name="email" type="email" inputmode="email" autocomplete="username email" autocapitalize="off" spellcheck="false" maxlength="254" enterkeyhint="next" required aria-describedby="emailErr">
+            <small id="emailErr" class="field-error" role="alert" hidden></small>
+          </div>
+          <div class="field">
+            <label for="authPassword">Пароль</label>
+            <div class="pw-wrap">
+              <input id="authPassword" name="password" type="password" autocomplete="current-password" maxlength="200" enterkeyhint="go" required aria-describedby="pwHint capsHint passwordErr">
+              <button id="pwToggle" type="button" class="pw-toggle" aria-label="Показать пароль" aria-pressed="false" aria-controls="authPassword"><svg class="ic"><use href="#i-eye"/></svg></button>
+            </div>
+            <div id="pwMeter" class="pw-meter" hidden aria-live="polite"><i></i><span></span></div>
+            <small id="pwHint" class="field-hint" hidden>Минимум 8 символов. Надёжнее всего — фраза из нескольких слов.</small>
+            <small id="capsHint" class="field-warn" hidden>Включён Caps Lock</small>
+            <small id="passwordErr" class="field-error" role="alert" hidden></small>
+          </div>
+          <button class="btn primary big" type="submit" id="authSubmit"><span id="authSubmitText">Войти</span></button>
+        </form>
+      </div>
+      <p id="authError" class="form-error" hidden></p>
+    </div>
+  </section>
+
+  <div id="app" hidden>
+   <div id="shelfView">
+    <header class="top">
+      <div class="top-text">
+        <h1>Мои книги</h1>
+        <p id="count" class="count"></p>
+      </div>
+      <div class="top-actions">
+          <button id="arrangeBtn" class="icon-btn" aria-label="Переставить книги"><svg class="ic"><use href="#i-arrange"/></svg></button>
+          <button class="lang-btn" aria-label="Сменить язык"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code"></span></button>
+          <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+      </div>
+    </header>
+    <div id="arrangeBar" class="arrange-bar" hidden>
+      <span>Тяните книгу на любую полку. Маркер сверху меняет размер.</span>
+      <button id="arrangeDone" class="btn primary">Готово</button>
+    </div>
+
+    <nav id="shelfNav" class="chips shelf-nav" hidden></nav>
+    <main id="shelves" class="bookcase"></main>
+   </div>
+
+    <section id="hallView" class="hall" hidden>
+      <header class="top">
+        <div class="top-text">
+          <h1>Читальный зал</h1>
+          <p id="hallSub" class="count"></p>
+        </div>
+        <div class="top-actions">
+          <span id="hallConn" class="conn" hidden>Подключаюсь…</span>
+          <button class="lang-btn" aria-label="Сменить язык"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code"></span></button>
+          <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+      <nav id="roomTabs" class="chips" hidden></nav>
+      <div class="room is-loading">
+        <div class="hall-loader" aria-live="polite"><i></i><span>Открываем зал…</span></div>
+        <div id="hall3d" class="hall3d" hidden>
+          <div id="hallLabels" class="h3-labels"></div>
+          <p class="h3-hint">Потяните, чтобы осмотреться · нажмите на читателя</p>
+          <div class="h3-tools">
+            <button id="hallFull" class="icon-btn glass" aria-label="На весь экран" title="На весь экран"><svg class="ic"><use href="#i-expand"/></svg></button>
+            <button id="hallReset" class="icon-btn glass" aria-label="Весь зал" title="Весь зал"><svg class="ic"><use href="#i-hall"/></svg></button>
+          </div>
+        </div>
+        <p class="hall-fallback">3D-зал не поддерживается на этом устройстве. Попробуйте другой браузер.</p>
+      </div>
+      <div id="hallPanel" class="hall-panel"></div>
+    </section>
+
+    <section id="notesView" class="page" hidden>
+      <header class="top">
+        <div class="top-text">
+          <h1>Заметки</h1>
+          <p id="notesSub" class="count"></p>
+        </div>
+        <div class="top-actions">
+          <button class="lang-btn" aria-label="Сменить язык"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code"></span></button>
+          <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div id="allNotesSeg" class="seg small">
+          <button data-kind="" class="on">Все</button><button data-kind="quote">Цитаты</button><button data-kind="note">Заметки</button>
+        </div>
+        <ul id="allNotes" class="notes-list all"></ul>
+      </div>
+    </section>
+
+    <section id="profileView" class="page" hidden>
+      <header class="top">
+        <div class="top-text">
+          <h1>Профиль</h1>
+          <p class="count">Настройки и статистика</p>
+        </div>
+      </header>
+      <div class="page-body narrow">
+        <section class="card">
+          <div class="profile-head">
+            <div id="profileAvatar" class="avatar big"></div>
+            <div><b id="profileName"></b><p id="profileEmail" class="sub"></p></div>
+          </div>
+          <div id="stats" class="stats"></div>
+        </section>
+        <section class="card">
+          <h3 class="card-title">Как вас видят в зале</h3>
+          <input id="profileNameInput" class="name-input" maxlength="40" placeholder="Ваше имя" autocomplete="nickname" aria-label="Ваше имя">
+          <div id="charPicker" class="char-picker"></div>
+        </section>
+        <section class="card">
+          <h3 class="card-title">Оформление</h3>
+          <div id="themeSeg" class="seg">
+            <button data-mode="light">Светлая</button><button data-mode="dark">Тёмная</button><button data-mode="auto">Как в системе</button>
+          </div>
+          <h3 class="card-title">Язык</h3>
+          <div id="langSeg" class="seg">
+            <button data-lang="ru" lang="ru">Русский</button><button data-lang="kk" lang="kk">Қазақша</button>
+          </div>
+        </section>
+        <button id="logoutBtn" class="btn danger-ghost"><svg class="ic"><use href="#i-logout"/></svg>Выйти</button>
+      </div>
+    </section>
+
+    <nav class="tabbar" aria-label="Меню">
+      <button class="tab on" data-tab="shelf"><svg class="ic"><use href="#i-shelf"/></svg><span>Книги</span></button>
+      <button class="tab" data-tab="hall"><svg class="ic"><use href="#i-hall"/></svg><span>Зал</span></button>
+      <button id="addBtn" class="tab-add" aria-label="Добавить книгу"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button class="tab" data-tab="notes"><svg class="ic"><use href="#i-quote"/></svg><span>Заметки</span></button>
+      <button class="tab" data-tab="profile"><i id="tabAvatar" class="tab-av"></i><span>Профиль</span></button>
+    </nav>
+  </div>
+
+  <div id="camera" class="camera" hidden>
+    <video id="video" playsinline muted autoplay></video>
+    <div id="camFrame" class="cam-frame"><i></i><i></i><i></i><i></i></div>
+    <div class="cam-top">
+      <button id="camClose" class="cam-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      <div id="camSteps" class="cam-steps"></div>
+      <span class="cam-spacer"></span>
+    </div>
+    <p id="camHint" class="cam-hint"></p>
+    <div id="camFallback" class="cam-fallback" hidden>
+      <svg class="ic big"><use href="#i-camera"/></svg>
+      <p id="camFallbackText">Камера недоступна в браузере.</p>
+      <label class="btn primary big">Открыть камеру телефона
+        <input id="fileCamera" type="file" accept="image/*" capture="environment" hidden>
+      </label>
+    </div>
+    <div class="cam-bottom">
+      <label class="cam-btn" aria-label="Выбрать из галереи"><span class="cam-btn-ic"><svg class="ic"><use href="#i-image"/></svg></span><small>Галерея</small>
+        <input id="fileGallery" type="file" accept="image/*" hidden>
+      </label>
+      <button id="shutter" class="shutter" aria-label="Сделать снимок"><i></i></button>
+      <button id="camAlt" class="cam-btn"></button>
+    </div>
+    <canvas id="flash" class="flash" hidden></canvas>
+  </div>
+
+  <div id="editor" class="editor" hidden>
+    <div class="editor-top">
+      <button id="editorBack" class="cam-close" aria-label="Переснять"><svg class="ic"><use href="#i-back"/></svg></button>
+      <div class="editor-title"><small id="edStep"></small><b id="edTitle"></b></div>
+      <span class="cam-spacer"></span>
+    </div>
+    <div id="stage" class="stage">
+      <canvas id="photo"></canvas>
+      <svg id="quad"><path class="dim" fill-rule="evenodd"/><polygon class="edge"/></svg>
+      <canvas id="loupe" class="loupe" hidden></canvas>
+      <div id="pill" class="pill" hidden></div>
+    </div>
+    <div class="editor-bottom">
+      <button id="noCrop" class="cam-btn"><span class="cam-btn-ic"><svg class="ic"><use href="#i-crop"/></svg></span><small>Без обрезки</small></button>
+      <button id="confirm" class="cam-btn cam-main"><span class="cam-btn-ic"><svg class="ic"><use href="#i-check"/></svg></span><small>Готово</small></button>
+      <button id="autoBtn" class="cam-btn" aria-label="Найти края заново"><span class="cam-btn-ic"><svg class="ic"><use href="#i-magic"/></svg></span><small>Найти заново</small></button>
+    </div>
+  </div>
+
+  <div id="viewer" class="viewer" hidden>
+    <div id="viewerBackdrop" class="viewer-backdrop"></div>
+    <div id="viewerWrap" class="viewer-wrap">
+      <div id="vStage" class="viewer-stage">
+        <div class="pull"></div>
+        <button class="icon-btn glass viewer-close" data-close aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+        <div id="book3d" class="book3d"></div>
+        <div class="floor"></div>
+      </div>
+      <div id="vPanel" class="viewer-panel">
+        <section class="vcard">
+          <div class="vcard-head">
+            <h3>О книге</h3>
+            <span id="infoState" class="save-state" hidden><svg class="ic"><use href="#i-check"/></svg><b>Сохранено</b></span>
+          </div>
+        <label class="info-field">
+          <span>Название</span>
+          <input id="bTitle" class="title-input" placeholder="Например, «Мастер и Маргарита»" maxlength="200" enterkeyhint="next" autocomplete="off">
+          <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
+        </label>
+        <label class="info-field">
+          <span>Автор</span>
+          <input id="bAuthor" class="author-input" placeholder="Например, Михаил Булгаков" maxlength="200" enterkeyhint="done" autocomplete="off">
+          <svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>
+        </label>
+          <button id="infoSave" type="button" class="btn primary" hidden><svg class="ic"><use href="#i-check"/></svg><span>Сохранить</span></button>
+        </section>
+
+        <section class="vcard">
+          <div class="vcard-head"><h3>На полке</h3></div>
+        <div id="faceSeg" class="seg">
+          <button data-angle="0">Обложка</button><button data-angle="32">3D</button><button data-angle="90">Корешок</button><button data-angle="180">Сзади</button>
+        </div>
+        <div class="size-box">
+          <div class="size-row">
+            <svg class="ic"><use href="#i-size"/></svg>
+            <span>Размер на полке</span>
+            <output id="sizeOut"></output>
+          </div>
+          <div id="sizePreview" class="size-preview" aria-hidden="true"></div>
+          <div class="size-ctrl">
+            <button id="sizeDown" type="button" class="icon-btn" aria-label="Меньше"><svg class="ic"><use href="#i-minus"/></svg></button>
+            <input id="sizeRange" type="range" min="0.6" max="1.4" step="0.05" aria-label="Размер на полке">
+            <button id="sizeUp" type="button" class="icon-btn" aria-label="Больше"><svg class="ic"><use href="#i-plus"/></svg></button>
+          </div>
+          <div id="sizePresets" class="seg small">
+            <button type="button" data-s="0.8">Маленькая</button><button type="button" data-s="1">Обычная</button><button type="button" data-s="1.2">Большая</button>
+          </div>
+        </div>
+        <button id="shelfPick" type="button" class="shelf-pick">
+          <svg class="ic"><use href="#i-shelf"/></svg>
+          <span>Полка</span>
+          <b id="shelfPickName"></b>
+          <svg class="ic"><use href="#i-chev"/></svg>
+        </button>
+        </section>
+
+        <section class="vcard notes">
+          <div class="vcard-head"><h3>Заметки и цитаты <span id="notesCount" class="badge"></span></h3></div>
+          <div id="noteAdd" class="note-add">
+            <button type="button" class="note-new" data-new="note"><svg class="ic"><use href="#i-edit"/></svg><span>Заметка</span></button>
+            <button type="button" class="note-new" data-new="quote"><svg class="ic"><use href="#i-quote"/></svg><span>Цитата</span></button>
+          </div>
+          <form id="noteForm" class="note-form" hidden>
+            <b id="noteFormTitle" class="note-form-title"></b>
+            <textarea id="noteText" rows="4" maxlength="5000"></textarea>
+            <div class="row">
+              <input id="notePage" class="page-input" type="number" min="1" inputmode="numeric" placeholder="Стр.">
+              <button id="noteCancel" type="button" class="btn ghost">Отмена</button>
+              <button id="noteSubmit" type="submit" class="btn primary">Сохранить</button>
+            </div>
+          </form>
+          <p id="notesEmpty" class="notes-empty">Сохраняйте сюда любимые цитаты и свои мысли о книге.</p>
+          <ul id="notesList" class="notes-list"></ul>
+        </section>
+
+        <div id="viewerActions" class="actions"></div>
+        <p id="viewerMeta" class="meta"></p>
+      </div>
+    </div>
+  </div>
+
+  </div>
+
+  <div id="menu" class="overlay" hidden>
+    <div class="sheet menu-sheet" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="menuTitle"></h2>
+        <button id="menuX" type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="menuList" class="menu-list"></div>
+    </div>
+  </div>
+
+  <div id="promptDlg" class="overlay center" hidden>
+    <form id="promptForm" class="dialog prompt" role="dialog" aria-modal="true" aria-labelledby="promptTitle" novalidate>
+      <div class="dialog-icon soft"><svg class="ic"><use href="#i-shelf"/></svg></div>
+      <h3 id="promptTitle"></h3>
+      <input id="promptInput" class="prompt-input" maxlength="40" autocomplete="off" enterkeyhint="done">
+      <div class="row">
+        <button id="promptCancel" type="button" class="btn">Отмена</button>
+        <button id="promptOk" type="submit" class="btn primary"></button>
+      </div>
+    </form>
+  </div>
+
+  <div id="dialog" class="overlay center" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlgTitle">
+      <div class="dialog-icon"><svg class="ic"><use href="#i-trash"/></svg></div>
+      <h3 id="dlgTitle"></h3>
+      <p id="dlgText" class="sub"></p>
+      <div class="row">
+        <button id="dlgCancel" class="btn">Отмена</button>
+        <button id="dlgOk" class="btn danger"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="finishDlg" class="overlay center" hidden>
+    <div class="dialog finish" role="alertdialog" aria-modal="true" aria-labelledby="finishTitle">
+      <div id="finishChar" class="finish-char"></div>
+      <h3 id="finishTitle">Сессия завершена</h3>
+      <p id="finishText" class="sub"></p>
+      <div id="finishStreak" class="streak"></div>
+      <div class="row">
+        <button id="finishKeep" class="btn primary">Отлично</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="/i18n.js"></script>
+  <script src="/imaging.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
