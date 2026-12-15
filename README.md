@@ -1,8 +1,16 @@
-# Книжная полка (PWA-прототип)
+# Oqyrman
 
-Сфотографируйте корешок, потом обложку. Края книги находятся автоматически (OpenCV.js),
-при необходимости их можно поправить, и книга встаёт на виртуальную полку. В карточке книги она показана в 3D,
-её можно вращать пальцем и менять ей размер на полке. Распознавания текста нет. Пользователь пока один.
+Домашняя библиотека и общий читальный зал. Сфотографируйте корешок, обложку и заднюю сторону книги: края находятся автоматически, перспектива выравнивается, и книга встаёт на виртуальную полку. В 3D-зале можно «сесть почитать» вместе с другими читателями.
+
+Интерфейс на казахском (по умолчанию) и русском, светлая и тёмная темы. Приложение устанавливается как PWA.
+
+## Возможности
+
+- **Полки:** несколько именованных полок, перетаскивание книг между ними, размер книги на полке.
+- **Съёмка:** камера с подсказкой рамки, редактор четырёх углов с лупой, автопоиск краёв (OpenCV.js в Web Worker).
+- **Карточка книги:** 3D-просмотр, название и автор, заметки и цитаты со страницей.
+- **Читальный зал:** сцена на Three.js, читатели в реальном времени по WebSocket, сессии на 15, 30 или 60 минут, статистика и серия дней.
+- **Аккаунты:** вход по email и паролю или через Google.
 
 ## Запуск
 
@@ -11,110 +19,61 @@ pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-Откройте http://localhost:8000. Данные хранятся в `data/` (`library.db` и `uploads/`).
+Откройте http://localhost:8000. База и фото хранятся в `data/` (`library.db` и `uploads/`), папка создаётся при первом запуске.
 
-**С телефона.** Камера и установка PWA работают только по HTTPS (или на `localhost`).
-Проще всего поднять туннель, например `cloudflared tunnel --url http://localhost:8000` или `ngrok http 8000`,
-и открыть выданный https-адрес. Дальше «Добавить на главный экран» (Safari) или «Установить приложение» (Chrome).
+Камера и установка PWA работают только по HTTPS или на `localhost`. Для проверки с телефона удобно поднять туннель: `cloudflared tunnel --url http://localhost:8000` или `ngrok http 8000`.
 
-## Как устроено
+### Переменные окружения
+
+| Переменная | Назначение |
+|---|---|
+| `GOOGLE_CLIENT_ID` | OAuth client ID для входа через Google. Если задан, вход по паролю отключается. |
+
+## Структура
 
 | Файл | Назначение |
 |---|---|
-| `main.py` | FastAPI: API, валидация, раздача статики и картинок |
-| `db.py` | SQLite через `sqlite3`, таблица `books` |
-| `storage.py` | файлы картинок: `save_image`, `delete_image`, `get_image_url` |
-| `static/app.js` | полка, мастер «корешок → обложка», редактор 4 точек с лупой, выравнивание перспективы на canvas, 3D-просмотр |
-| `static/cv-worker.js` | автопоиск краёв книги: OpenCV.js с CDN в Web Worker, грузится один раз и кэшируется |
-| `static/sw.js` | минимальный service worker (оболочка и картинки в кэше, API всегда из сети) |
+| `main.py` | FastAPI: книги, полки, заметки, раздача статики и картинок, middleware безопасности |
+| `auth.py` | регистрация, вход, сессии, вход через Google |
+| `hall.py` | читальный зал: WebSocket `/ws/hall`, места, сессии чтения, статистика |
+| `db.py` | SQLite: схема, миграции, запросы |
+| `schemas.py` | строгие Pydantic-модели входных данных |
+| `ratelimit.py` | ограничение частоты запросов в памяти |
+| `storage.py` | хранение картинок: сохранение, удаление, URL |
+| `static/app.js` | интерфейс: полки, камера, редактор, карточка книги, заметки, профиль |
+| `static/hall3d.js` | 3D-сцена зала |
+| `static/imaging.js`, `static/cv-worker.js` | выравнивание перспективы и поиск краёв |
+| `static/i18n.js` | переводы |
+| `static/sw.js` | service worker: оболочка и картинки в кэше, API всегда из сети |
 
-API:
+## API
 
-- `POST /books`: multipart с полями `image` и `type=spine|cover`. Создаёт книгу с первым фото.
-- `PUT /books/{id}/images/{spine|cover}`: multipart `image`. Добавляет или заменяет второе фото, старый файл удаляется.
-- `PATCH /books/{id}`: JSON `{"scale": 0.5…1.6}`, размер книги на полке.
-- `GET /books`: книги пользователя по возрастанию `created_at`, у каждой `images.spine` и `images.cover` с `url`, `width`, `height`.
-- `DELETE /books/{id}`: удаляет книгу и все её фото. Ответ 204, или 404, если книги нет.
+Все запросы, кроме регистрации, входа и `/auth/config`, требуют сессионную cookie.
 
-Сервер принимает только JPEG, PNG или WebP размером до 10 МБ (проверка через Pillow, а не по расширению).
-Затем снимает EXIF-поворот, уменьшает до 800 px по длинной стороне и сохраняет в WebP.
-Браузер присылает уже выровненную картинку. Если браузер не умеет кодировать WebP (старый Safari), он шлёт JPEG.
+| Метод и путь | Описание |
+|---|---|
+| `POST /auth/register`, `POST /auth/login`, `POST /auth/logout` | аккаунт по email и паролю |
+| `POST /auth/google` | вход по Google ID token |
+| `GET /auth/config` | доступные способы входа |
+| `GET /auth/me`, `PATCH /auth/me` | профиль: имя и персонаж |
+| `GET /books`, `POST /books` | список книг; создание книги с первым фото (multipart `image`, `type`, `shelf_id`) |
+| `PUT /books/{id}/images/{spine\|cover\|back}` | добавить или заменить фото |
+| `PATCH /books/{id}`, `DELETE /books/{id}` | название, автор, размер, полка; удаление |
+| `GET /shelves`, `POST /shelves` | список полок; новая полка |
+| `PUT /shelves/layout` | порядок полок и книг на них |
+| `PATCH /shelves/{id}`, `DELETE /shelves/{id}` | переименование; удаление (книги переходят на другую полку) |
+| `GET /books/{id}/notes`, `POST /books/{id}/notes` | заметки и цитаты книги |
+| `PATCH /notes/{id}`, `DELETE /notes/{id}`, `GET /notes` | правка, удаление, все заметки |
+| `GET /hall/stats` | минуты чтения и серия дней |
+| `WS /ws/hall` | события читального зала |
 
-## Схема данных
+## Безопасность
 
-```sql
-books (
-  id          TEXT PRIMARY KEY,  -- UUID
-  user_id     TEXT NOT NULL,     -- пока всегда 'default'
-  scale       REAL NOT NULL,     -- размер на полке, по умолчанию 1
-  created_at  TEXT NOT NULL      -- ISO 8601 UTC
-)
-book_images (                    -- не больше одного фото каждого вида на книгу
-  id          TEXT PRIMARY KEY,  -- UUID, он же имя файла
-  book_id     TEXT NOT NULL REFERENCES books ON DELETE CASCADE,
-  user_id     TEXT NOT NULL,
-  kind        TEXT NOT NULL,     -- 'spine' | 'cover'
-  image_path  TEXT NOT NULL,     -- ключ хранилища: books/{user_id}/{id}.webp
-  width       INTEGER NOT NULL,
-  height      INTEGER NOT NULL,
-  created_at  TEXT NOT NULL,
-  UNIQUE (book_id, kind)
-)
-```
-
-База первой версии (одна картинка в `books`) переносится в эту схему автоматически при запуске.
-
-## Миграция на Supabase
-
-1. **Таблица.** Создайте в Supabase:
-   ```sql
-   create table books (
-     id uuid primary key,
-     user_id uuid not null references auth.users on delete cascade,
-     scale real not null default 1,
-     created_at timestamptz not null default now()
-   );
-   create index on books (user_id, created_at);
-   create table book_images (
-     id uuid primary key,
-     book_id uuid not null references books on delete cascade,
-     user_id uuid not null references auth.users on delete cascade,
-     kind text not null check (kind in ('spine','cover')),
-     image_path text not null,
-     width int not null, height int not null,
-     created_at timestamptz not null default now(),
-     unique (book_id, kind)
-   );
-   alter table books enable row level security;
-   alter table book_images enable row level security;
-   create policy "own books" on books for all
-     using (auth.uid() = user_id) with check (auth.uid() = user_id);
-   create policy "own images" on book_images for all
-     using (auth.uid() = user_id) with check (auth.uid() = user_id);
-   ```
-2. **Хранилище.** Создайте bucket `books` (приватный) с политикой: доступ только к объектам, у которых
-   первая папка пути равна `auth.uid()`. Ключи уже имеют вид `{user_id}/{id}.webp` внутри `books/`,
-   поэтому структура путей не меняется.
-3. **storage.py.** Перепишите три функции на `supabase-py`:
-   `storage.from_("books").upload(...)`, `.remove([...])` и `.create_signed_url(...)` (или `get_public_url`).
-   Остальной код не трогается.
-4. **db.py.** Замените функции на запросы к Postgres (`psycopg` или `supabase-py`). Сигнатуры остаются прежними.
-5. **Перенос данных.** Выгрузите строки из `data/library.db` и загрузите файлы из `data/uploads/books/default/`.
-   Замените `default` на UUID реального пользователя и в `user_id`, и в `image_path`.
-
-Для Firebase схема та же: документ `users/{uid}/books/{id}` с полем `images: {spine, cover}` в Firestore и пути `books/{uid}/{image_id}.webp` в Cloud Storage.
-
-## Как добавить авторизацию
-
-Пользователь определяется в одном месте: зависимость `current_user_id()` в `main.py`.
-Сейчас она возвращает `"default"`. Для Supabase Auth:
-
-1. На фронтенде подключите `supabase-js`, сделайте вход (magic link или OAuth)
-   и добавляйте ко всем `fetch` заголовок `Authorization: Bearer <access_token>`.
-   Все запросы собраны в объекте `api` в `app.js`.
-2. В `current_user_id()` проверяйте JWT (`PyJWT` с JWT secret проекта или `supabase.auth.get_user(token)`)
-   и возвращайте `sub`. Без токена отвечайте 401.
-3. Эндпоинты, `db.py` и `storage.py` уже фильтруют по `user_id`, менять их не нужно.
-
-Картинки сейчас раздаются публично по `/uploads/...`. С авторизацией переходите на signed URL,
-которые возвращает `get_image_url`.
+- Пароли хешируются scrypt; при входе устаревшие хеши обновляются автоматически.
+- Слабые и распространённые пароли отклоняются.
+- Ограничение частоты: попытки входа по email и IP, регистрации по IP. При превышении — ответ 429 с `Retry-After`.
+- Время ответа не зависит от того, существует ли аккаунт.
+- Изменяющие запросы с чужого Origin отклоняются (403).
+- Размер тела запроса ограничен: 256 КБ для JSON, 10 МБ для фото.
+- Фото принимаются только в форматах JPEG, PNG или WebP и проверяются через Pillow. EXIF-поворот снимается, фото уменьшается до 800 px по длинной стороне и пересохраняется в WebP.
+- Сессионная cookie: `HttpOnly`, `SameSite=Lax`, `Secure` по HTTPS. Действует Content Security Policy.
