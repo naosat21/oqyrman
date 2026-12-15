@@ -11,6 +11,7 @@ CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
 MULTILINE_CONTROL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f​-‏‪-‮⁦-⁩﻿]")
 
 Kind = Literal["spine", "cover", "back"]
+Facing = Literal["spine", "cover"]
 NoteKind = Literal["note", "quote"]
 Character = Literal["flame", "owl", "cat", "fox", "leopard", "leaf"]
 CHARACTERS: tuple[str, ...] = Character.__args__
@@ -76,6 +77,7 @@ class BookPatch(Strict):
     title: Line200 | None = None
     author: Line200 | None = None
     scale: Annotated[float, Field(ge=0.5, le=1.6, allow_inf_nan=False)] | None = None
+    facing: Facing | None = None
     shelf_id: Id | None = None
 
 class ShelfIn(Strict):

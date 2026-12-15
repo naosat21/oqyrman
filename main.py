@@ -66,7 +66,7 @@ SECURITY_HEADERS = {
 
 FIELD_NAMES = {
     "email": "Email", "password": "Пароль", "name": "Имя", "title": "Название", "author": "Автор",
-    "text": "Текст", "page": "Страница", "scale": "Размер", "kind": "Тип",
+    "text": "Текст", "page": "Страница", "scale": "Размер", "facing": "Сторона", "kind": "Тип",
     "character": "Персонаж", "ids": "Порядок", "shelves": "Полки", "books": "Книги", "shelf_id": "Полка", "image": "Фото", "type": "Тип", "book_id": "Книга", "note_id": "Заметка",
 }
 ERROR_TEXT = {
@@ -176,7 +176,7 @@ def now_iso() -> str:
 
 def to_api(book: dict) -> dict:
     return {
-        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "scale", "created_at", "notes_count")},
+        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "scale", "facing", "created_at", "notes_count")},
         "images": {
             kind: {"url": storage.get_image_url(img["image_path"]), "width": img["width"], "height": img["height"]}
             for kind, img in book["images"].items()
@@ -234,7 +234,7 @@ async def create_book(
     user_id: str = Depends(current_user_id),
 ):
     book = {"id": str(uuid.uuid4()), "user_id": user_id, "shelf_id": shelf_id, "title": "", "author": "",
-            "status": None, "scale": 1.0, "created_at": now_iso()}
+            "status": None, "scale": 1.0, "facing": None, "created_at": now_iso()}
     record = await store_upload(image, user_id, book["id"], kind)
     try:
         created = db.create_book(book, record)

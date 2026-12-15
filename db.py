@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS books (
     status      TEXT CHECK (status IN ('want', 'reading', 'read')),
     position    REAL NOT NULL DEFAULT 0,
     scale       REAL NOT NULL DEFAULT 1,
+    facing      TEXT CHECK (facing IN ('spine', 'cover')),
     created_at  TEXT NOT NULL
 );
 
@@ -103,11 +104,12 @@ BOOK_UPGRADES = [
     ("status", "TEXT CHECK (status IN ('want', 'reading', 'read'))"),
     ("position", "REAL NOT NULL DEFAULT 0"),
     ("shelf_id", "TEXT REFERENCES shelves (id)"),
+    ("facing", "TEXT CHECK (facing IN ('spine', 'cover'))"),
 ]
 MAX_SHELVES = 50
 
-BOOK_FIELDS = ("title", "author", "scale")
-BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "created_at")
+BOOK_FIELDS = ("title", "author", "scale", "facing")
+BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "facing", "created_at")
 IMAGE_COLS = ("id", "book_id", "user_id", "kind", "image_path", "width", "height", "created_at")
 NOTE_COLS = ("id", "book_id", "user_id", "kind", "text", "page", "created_at", "updated_at")
 

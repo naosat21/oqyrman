@@ -383,7 +383,7 @@ function renderAvatars() {
 }
 
 const shelvesEl = $('#shelves');
-const faceOf = (book) => (book.images.spine ? 'spine' : 'cover');
+const faceOf = (book) => (book.facing && book.images[book.facing] ? book.facing : book.images.spine ? 'spine' : 'cover');
 const thumbOf = (book) => book.images.cover || book.images.spine;
 const bookLabel = (b) => (b.title ? b.title + (b.author ? ', ' + b.author : '') : t('Книга без названия'));
 
@@ -463,7 +463,7 @@ function renderShelves(dropId) {
       shelf.insertAdjacentHTML('beforeend', `<button class="shelf-hint" data-add="${s.id}">${icon(books.length ? 'arrange' : 'camera')}<span>${esc(t(books.length ? 'Перетащите сюда книгу или добавьте новую' : 'Нажмите «+», сфотографируйте корешок, потом обложку.'))}</span></button>`);
     }
     for (const book of list) {
-      const { face, img, w, h } = bookSize(book, H, rowWidth - (book.images.spine ? 0 : 16));
+      const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 16 : 0));
       const outer = w + 2 + (face === 'cover' ? 16 : 0);
       if (used > 0 && used + outer > rowWidth) { shelf = newBoard(); used = 0; }
       used += outer;
@@ -478,7 +478,7 @@ function renderShelves(dropId) {
       btn.setAttribute('aria-label', bookLabel(book));
       if (!held) {
         btn.innerHTML = `<img src="${img.url}" alt="" loading="lazy" draggable="false">`
-          + '<span class="grip" aria-hidden="true"></span>';
+          + '<span class="foot" aria-hidden="true"></span><span class="grip" aria-hidden="true"></span>';
       }
       if (drag?.type === 'move' && drag.id === book.id) btn.classList.add('placeholder');
       if (book.id === dropId) { btn.classList.add('drop-in'); dropped = btn; }
@@ -1246,6 +1246,7 @@ function openViewer(book, focusTitle = false) {
   $('#bAuthor').value = book.author;
   vw.saved = { title: book.title, author: book.author };
   renderInfoState();
+  renderFacing();
   renderSize();
   renderShelfPick();
   $('#viewerMeta').textContent = t('Добавлена {date}', { date: fmtDate(book.created_at, true) });
@@ -1426,6 +1427,38 @@ function renderSize() {
     return `<i class="pv ${face}${b === book ? ' me' : ''}" style="width:${w}px;height:${h}px"><img src="${img.url}" alt=""></i>`;
   }).join('');
 }
+
+function renderFacing() {
+  const book = vw.book, face = faceOf(book);
+  $('#facingBox').hidden = !(book.images.spine && book.images.cover);
+  for (const b of $$('#facingSeg button')) {
+    const on = b.dataset.facing === face;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+
+function refreshFacing() {
+  renderFacing();
+  renderSize();
+  renderShelves();
+}
+
+$('#facingSeg').onclick = (e) => {
+  const b = e.target.closest('[data-facing]');
+  const book = vw.book;
+  if (!b || !book || faceOf(book) === b.dataset.facing) return;
+  const prev = book.facing ?? null;
+  book.facing = b.dataset.facing;
+  refreshFacing();
+  haptic();
+  api.patch(book.id, { facing: book.facing }).catch((err) => {
+    book.facing = prev;
+    if (vw.book === book) refreshFacing();
+    else renderShelves();
+    toast(err.message, { ok: false });
+  });
+};
 
 let sizeSave = 0;
 function setScale(v) {
