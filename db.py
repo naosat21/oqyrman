@@ -7,20 +7,21 @@ DB_PATH = Path(__file__).parent / "data" / "library.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id            TEXT PRIMARY KEY,         -- UUID
-    email         TEXT NOT NULL UNIQUE,     -- lower-cased
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,
     name          TEXT NOT NULL DEFAULT '',
-    picture       TEXT NOT NULL DEFAULT '', -- avatar URL (Google)
-    password_hash TEXT,                     -- scrypt$salt$hash, NULL for Google-only users
-    google_sub    TEXT UNIQUE,              -- Google account id
+    picture       TEXT NOT NULL DEFAULT '',
+    password_hash TEXT,
+    google_sub    TEXT UNIQUE,
     character     TEXT NOT NULL DEFAULT 'flame',
     created_at    TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-    token_hash  TEXT PRIMARY KEY,           -- sha256 of the cookie token
+    token_hash  TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     created_at  TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
     expires_at  TEXT NOT NULL
 );
 
@@ -33,23 +34,23 @@ CREATE TABLE IF NOT EXISTS shelves (
 );
 
 CREATE TABLE IF NOT EXISTS books (
-    id          TEXT PRIMARY KEY,           -- UUID
+    id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL,
     shelf_id    TEXT REFERENCES shelves (id),
     title       TEXT NOT NULL DEFAULT '',
     author      TEXT NOT NULL DEFAULT '',
     status      TEXT CHECK (status IN ('want', 'reading', 'read')),
-    position    REAL NOT NULL DEFAULT 0,    -- order on the shelf
-    scale       REAL NOT NULL DEFAULT 1,    -- display size on the shelf
-    created_at  TEXT NOT NULL               -- ISO 8601 UTC
+    position    REAL NOT NULL DEFAULT 0,
+    scale       REAL NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS book_images (
-    id          TEXT PRIMARY KEY,           -- UUID, also the file name
+    id          TEXT PRIMARY KEY,
     book_id     TEXT NOT NULL REFERENCES books (id) ON DELETE CASCADE,
     user_id     TEXT NOT NULL,
     kind        TEXT NOT NULL CHECK (kind IN ('spine', 'cover', 'back')),
-    image_path  TEXT NOT NULL,              -- storage key: books/{user_id}/{id}.webp
+    image_path  TEXT NOT NULL,
     width       INTEGER NOT NULL,
     height      INTEGER NOT NULL,
     created_at  TEXT NOT NULL,
@@ -150,6 +151,10 @@ def init_db() -> None:
         for name, ddl in USER_UPGRADES:
             if name not in user_cols:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+        session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
+        if "last_seen_at" not in session_cols:
+            conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''")
+            conn.execute("UPDATE sessions SET last_seen_at = created_at")
         conn.execute("UPDATE users SET character = 'leopard' WHERE character = 'hedgehog'")
         for r in conn.execute("SELECT DISTINCT user_id FROM books WHERE shelf_id IS NULL").fetchall():
             conn.execute("UPDATE books SET shelf_id = ? WHERE user_id = ? AND shelf_id IS NULL",
@@ -233,20 +238,26 @@ def claim_orphan_books(user_id: str) -> None:
         for table in ("books", "book_images", "book_notes"):
             conn.execute(f"UPDATE {table} SET user_id = ? WHERE user_id = 'default'", (user_id,))
 
-def create_session(token_hash: str, user_id: str, created_at: str, expires_at: str) -> None:
+def create_session(token_hash: str, user_id: str, now: str, expires_at: str, idle_cutoff: str) -> None:
     with connect() as conn:
-        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (created_at,))
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?", (now, idle_cutoff))
         conn.execute(
-            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-            (token_hash, user_id, created_at, expires_at),
+            "INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+            (token_hash, user_id, now, now, expires_at),
         )
 
-def session_user(token_hash: str, now: str) -> str | None:
+def session_user(token_hash: str, now: str, idle_cutoff: str, touch_before: str) -> str | None:
     with connect() as conn:
         r = conn.execute(
-            "SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?", (token_hash, now)
+            "SELECT user_id, last_seen_at FROM sessions WHERE token_hash = ? AND expires_at > ? AND last_seen_at > ?",
+            (token_hash, now, idle_cutoff),
         ).fetchone()
-    return r["user_id"] if r else None
+        if not r:
+            conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+            return None
+        if r["last_seen_at"] < touch_before:
+            conn.execute("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", (now, token_hash))
+    return r["user_id"]
 
 def delete_session(token_hash: str) -> None:
     with connect() as conn:

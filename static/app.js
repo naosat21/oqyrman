@@ -13,6 +13,8 @@ const haptic = () => navigator.vibrate?.(8);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 let me = null;
+const idle = { limit: 30 * 60000, lastInput: Date.now(), lastPing: Date.now(), timer: 0 };
+const IDLE_PING = 5 * 60000;
 let books = [];
 let shelves = [];
 let arranging = false;
@@ -31,6 +33,7 @@ async function request(url, opts = {}) {
   let r;
   try {
     r = await fetch(url, { credentials: 'same-origin', ...opts });
+    if (r.ok) idle.lastPing = Date.now();
   } catch {
     throw new ApiError(t(navigator.onLine === false ? 'Нет подключения к интернету' : 'Сервер недоступен. Попробуйте ещё раз'));
   }
@@ -158,6 +161,7 @@ let authMode = 'login', authConfig = null;
 
 async function showAuth() {
   me = null;
+  clearInterval(idle.timer);
   hallDisconnect();
   closeOverlays();
   closeFlow();
@@ -354,6 +358,9 @@ renderAuthMode();
 
 async function enterApp() {
   authError('');
+  if (!authConfig) authConfig = await api.config().catch(() => null);
+  if (authConfig?.idle_minutes > 0) idle.limit = authConfig.idle_minutes * 60000;
+  startIdleWatch();
   hide($('#auth'));
   show($('#app'));
   renderAvatars();
@@ -1664,14 +1671,50 @@ $('#profileNameInput').addEventListener('input', () => {
   }, 700);
 });
 
-$('#logoutBtn').onclick = async () => {
+async function signOut(notice) {
+  if (!me) return;
   try { await api.logout(); } catch {}
   hallDisconnect();
   books = [];
   showView('shelf');
   await clearImageCache();
-  showAuth();
+  await showAuth();
+  if (notice) toast(notice, { ok: false });
+}
+
+$('#logoutBtn').onclick = async () => {
+  const ok = await choose(t('Выйти из аккаунта?'), [{ value: true, label: t('Выйти'), icon: 'logout', danger: true }]);
+  if (ok) signOut();
 };
+
+
+function markActive() {
+  idle.lastInput = Date.now();
+}
+for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(type, markActive, { passive: true, capture: true });
+
+function checkIdle() {
+  if (!me) return;
+  const now = Date.now();
+  const reading = Boolean(hall.me);
+  if (!reading && now - idle.lastInput >= idle.limit) {
+    signOut(t('Сессия завершена из-за неактивности'));
+    return;
+  }
+  if (now - idle.lastPing >= IDLE_PING && (reading || idle.lastInput > idle.lastPing)) {
+    idle.lastPing = now;
+    api.me().catch((e) => { if (e.status === 401) signOut(t('Сессия завершена из-за неактивности')); });
+  }
+}
+
+function startIdleWatch() {
+  idle.lastInput = idle.lastPing = Date.now();
+  clearInterval(idle.timer);
+  idle.timer = setInterval(checkIdle, 30000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkIdle();
+});
 
 async function clearImageCache() {
   if (!('caches' in window)) return;

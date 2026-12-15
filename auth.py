@@ -20,6 +20,8 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 COOKIE = "shelf_session"
 SESSION_DAYS = 30
+SESSION_IDLE = timedelta(minutes=30)
+SESSION_TOUCH = timedelta(minutes=1)
 PICTURE_RE = re.compile(r"^https://[a-z0-9.-]+\.googleusercontent\.com/[A-Za-z0-9_\-./=~%]+$")
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 1
 SCRYPT_MAXMEM = 64 * 1024 * 1024
@@ -73,13 +75,17 @@ _DUMMY_HASH = hash_password(secrets.token_hex(8))
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
+def _lookup(hashed: str) -> str | None:
+    now = _now()
+    return db.session_user(hashed, _iso(now), _iso(now - SESSION_IDLE), _iso(now - SESSION_TOUCH))
+
 def user_id_from_token(token: str | None) -> str | None:
     if not token or len(token) > 128:
         return None
-    return db.session_user(token_hash(token), _iso(_now()))
+    return _lookup(token_hash(token))
 
 def session_valid(hashed: str, user_id: str) -> bool:
-    return db.session_user(hashed, _iso(_now())) == user_id
+    return _lookup(hashed) == user_id
 
 def current_user_id(token: str | None = Cookie(None, alias=COOKIE)) -> str:
     user_id = user_id_from_token(token)
@@ -90,7 +96,7 @@ def current_user_id(token: str | None = Cookie(None, alias=COOKIE)) -> str:
 def _start_session(request: Request, response: Response, user_id: str) -> None:
     token = secrets.token_urlsafe(32)
     now = _now()
-    db.create_session(token_hash(token), user_id, _iso(now), _iso(now + timedelta(days=SESSION_DAYS)))
+    db.create_session(token_hash(token), user_id, _iso(now), _iso(now + timedelta(days=SESSION_DAYS)), _iso(now - SESSION_IDLE))
     https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(
         COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=https, path="/"
@@ -123,7 +129,11 @@ def _password_login_allowed() -> None:
 
 @router.get("/config")
 def config():
-    return {"google_client_id": GOOGLE_CLIENT_ID or None, "password_login": not GOOGLE_CLIENT_ID}
+    return {
+        "google_client_id": GOOGLE_CLIENT_ID or None,
+        "password_login": not GOOGLE_CLIENT_ID,
+        "idle_minutes": int(SESSION_IDLE.total_seconds() // 60),
+    }
 
 def _verify_google(credential: str) -> dict:
     url = "https://oauth2.googleapis.com/tokeninfo?" + urllib.parse.urlencode({"id_token": credential})
