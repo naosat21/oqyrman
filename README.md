@@ -14,7 +14,13 @@
 
 ## Запуск
 
+Нужен Python 3.10 или новее (проверено на 3.13).
+
 ```bash
+git clone https://github.com/naosat21/oqyrman.git
+cd oqyrman
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
