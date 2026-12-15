@@ -83,3 +83,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 - Размер тела запроса ограничен: 256 КБ для JSON, 10 МБ для фото.
 - Фото принимаются только в форматах JPEG, PNG или WebP и проверяются через Pillow. EXIF-поворот снимается, фото уменьшается до 800 px по длинной стороне и пересохраняется в WebP.
 - Сессионная cookie: `HttpOnly`, `SameSite=Lax`, `Secure` по HTTPS. Действует Content Security Policy.
+
+## Лицензия
+
+[MIT](LICENSE). В `static/vendor/` лежит [three.js](https://github.com/mrdoob/three.js) под собственной лицензией MIT, шрифты Inter и Literata распространяются по SIL Open Font License 1.1.
