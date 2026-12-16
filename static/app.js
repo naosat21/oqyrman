@@ -95,12 +95,15 @@ function upsertBook(data) {
   return data;
 }
 
+const THEME_LABELS = { light: 'Светлая', dark: 'Тёмная', auto: 'Как в системе' };
+const THEME_ICONS = { light: 'sun', dark: 'moon', auto: 'magic' };
+
 function applyTheme(pref) {
   localStorage.setItem('theme', pref);
   const mode = pref === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = mode;
   $('meta[name="theme-color"]').content = mode === 'light' ? '#f5f3ee' : '#111318';
-  $$('#themeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === pref));
+  $('#themeValue').textContent = t(THEME_LABELS[pref] || THEME_LABELS.auto);
   $$('.theme-toggle').forEach((b) => {
     b.querySelector('use').setAttribute('href', mode === 'light' ? '#i-moon' : '#i-sun');
     b.setAttribute('aria-label', t(mode === 'light' ? 'Тёмная тема' : 'Светлая тема'));
@@ -117,28 +120,30 @@ $$('.theme-toggle').forEach((b) => {
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
   if ((localStorage.getItem('theme') || 'auto') === 'auto') applyTheme('auto');
 });
-$('#themeSeg').onclick = (e) => { const b = e.target.closest('button'); if (b) applyTheme(b.dataset.mode); };
+$('#themeRow').onclick = async () => {
+  const pref = localStorage.getItem('theme') || 'auto';
+  const mode = await choose(t('Тема'), Object.entries(THEME_LABELS).map(([value, label]) => ({ value, label: t(label), icon: THEME_ICONS[value], on: value === pref })));
+  if (mode) applyTheme(mode);
+};
 
 function renderLangSeg() {
-  $$('#langSeg button, #authLang button').forEach((b) => {
+  $('#langValue').textContent = LANGS[LANG];
+  $$('#authLang button').forEach((b) => {
     b.classList.toggle('on', b.dataset.lang === LANG);
     b.setAttribute('aria-pressed', String(b.dataset.lang === LANG));
   });
   $$('.lang-code').forEach((el) => { el.textContent = LANG === 'kk' ? 'ҚАЗ' : 'РУС'; });
   $$('.lang-btn').forEach((b) => b.setAttribute('aria-label', t('Сменить язык') + ': ' + LANGS[LANG]));
 }
-for (const id of ['#langSeg', '#authLang']) {
-  $(id).onclick = (e) => {
-    const b = e.target.closest('button[data-lang]');
-    if (b) setLang(b.dataset.lang);
-  };
+$('#authLang').onclick = (e) => {
+  const b = e.target.closest('button[data-lang]');
+  if (b) setLang(b.dataset.lang);
+};
+async function pickLang() {
+  const lang = await choose(t('Язык'), Object.entries(LANGS).map(([value, label]) => ({ value, label, icon: 'globe', on: value === LANG })));
+  if (lang) setLang(lang);
 }
-$$('.lang-btn').forEach((b) => {
-  b.onclick = async () => {
-    const lang = await choose(t('Язык'), Object.entries(LANGS).map(([value, label]) => ({ value, label, icon: 'globe', on: value === LANG })));
-    if (lang) setLang(lang);
-  };
-});
+$$('.lang-btn, #langRow').forEach((b) => { b.onclick = pickLang; });
 window.addEventListener('langchange', () => {
   renderLangSeg();
   applyTheme(localStorage.getItem('theme') || 'auto');
@@ -167,8 +172,10 @@ async function showAuth() {
   closeFlow();
   hide($('#app'));
   show($('#auth'));
+  setAuthStep(localStorage.getItem('welcomed') ? 'form' : 'welcome');
   if (!authConfig) authConfig = await api.config().catch(() => ({ password_login: true }));
   $('#passwordBox').hidden = !authConfig.password_login;
+  renderAuthMode();
   if (authConfig.google_client_id) setupGoogle(authConfig.google_client_id);
 }
 
@@ -225,8 +232,36 @@ function setPwVisible(on) {
   if (document.activeElement === pwInput && start !== null) pwInput.setSelectionRange(start, end);
 }
 
+const AUTH_TEXT = {
+  login: ['С возвращением', 'Войдите, чтобы открыть свои полки'],
+  register: ['Новый аккаунт', 'Пара секунд — и полки готовы'],
+};
+
+function setAuthStep(step) {
+  const form = step === 'form';
+  $('#authWelcome').hidden = form;
+  $('#authFormStep').hidden = !form;
+  $('#authBack').hidden = !form;
+  $('#auth').dataset.step = step;
+}
+
+$$('[data-auth]').forEach((b) => {
+  b.onclick = () => {
+    authMode = b.dataset.auth;
+    localStorage.setItem('welcomed', '1');
+    clearAuthErrors();
+    renderAuthMode();
+    setAuthStep('form');
+    if (authConfig?.password_login !== false) (authMode === 'register' ? authForm.elements.name : authForm.elements.email).focus();
+  };
+});
+$('#authBack').onclick = () => { clearAuthErrors(); setAuthStep('welcome'); };
+
 function renderAuthMode() {
   const reg = authMode === 'register';
+  const [title, lead] = authConfig && !authConfig.password_login ? ['С возвращением', 'Войдите через Google'] : AUTH_TEXT[authMode];
+  $('#authTitle').textContent = t(title);
+  $('#authLead').textContent = t(lead);
   $$('#authSeg button').forEach((x) => {
     x.classList.toggle('on', x.dataset.mode === authMode);
     x.setAttribute('aria-pressed', String(x.dataset.mode === authMode));
@@ -344,6 +379,7 @@ authForm.onsubmit = async (e) => {
     me = authMode === 'register'
       ? await api.register({ email: d.email, password: d.password, name: d.name })
       : await api.login({ email: d.email, password: d.password });
+    localStorage.setItem('welcomed', '1');
     setPwVisible(false);
     authForm.reset();
     renderPwMeter();
@@ -383,6 +419,44 @@ function renderAvatars() {
 }
 
 const shelvesEl = $('#shelves');
+const searchInput = $('#shelfSearch');
+const fold = (s) => (s || '').toLocaleLowerCase().normalize('NFKD').replace(/\p{M}/gu, '');
+
+function renderSearch() {
+  const q = fold(searchInput.value.trim());
+  $('#searchClear').hidden = !searchInput.value;
+  $('#shelfView').classList.toggle('searching', Boolean(q));
+  const list = $('#searchResults');
+  list.hidden = !q;
+  if (!q) return;
+  const names = new Map(shelves.map((sh) => [sh.id, shelfTitle(sh)]));
+  const hits = books.filter((b) => fold(`${b.title} ${b.author}`).includes(q));
+  list.innerHTML = hits.length
+    ? hits.map((b) => `<li><button type="button" class="cell result" data-id="${esc(b.id)}">
+        <img src="${esc(thumbOf(b).url)}" alt="" loading="lazy">
+        <span class="cell-label"><b>${esc(b.title || t('Без названия'))}</b><small>${esc([b.author, names.get(b.shelf_id)].filter(Boolean).join(' · '))}</small></span>
+        ${icon('chev')}</button></li>`).join('')
+    : `<li class="search-empty">${icon('search')}<b>${esc(t('Ничего не найдено'))}</b><small>${esc(t('Попробуйте другое название или автора'))}</small></li>`;
+}
+
+function cancelSearch() {
+  searchInput.value = '';
+  searchInput.blur();
+  $('#searchCancel').hidden = true;
+  renderSearch();
+}
+
+searchInput.addEventListener('input', renderSearch);
+searchInput.addEventListener('focus', () => { $('#searchCancel').hidden = false; });
+searchInput.addEventListener('blur', () => { if (!searchInput.value) $('#searchCancel').hidden = true; });
+searchInput.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); cancelSearch(); } });
+$('#searchCancel').onclick = cancelSearch;
+$('#searchClear').onclick = () => { searchInput.value = ''; renderSearch(); searchInput.focus(); };
+$('#searchResults').onclick = (e) => {
+  const b = e.target.closest('.result');
+  const book = b && books.find((x) => x.id === b.dataset.id);
+  if (book) openViewer(book);
+};
 const faceOf = (book) => (book.facing && book.images[book.facing] ? book.facing : book.images.spine ? 'spine' : 'cover');
 const thumbOf = (book) => book.images.cover || book.images.spine;
 const bookLabel = (b) => (b.title ? b.title + (b.author ? ', ' + b.author : '') : t('Книга без названия'));
@@ -429,6 +503,9 @@ let shelvesStale = false;
 let shelvesWidth = 0;
 
 function renderShelves(dropId) {
+  $('#searchBar').hidden = !books.length;
+  if (!books.length && searchInput.value) cancelSearch();
+  renderSearch();
   shelvesWidth = shelvesEl.clientWidth;
   shelvesStale = !shelvesWidth;
   if (shelvesStale) return;
@@ -796,6 +873,7 @@ $('#shelfPick').onclick = () => vw.book && moveToShelf(vw.book);
 
 function setArranging(on) {
   arranging = on;
+  if (on) cancelSearch();
   $('#arrangeBar').hidden = !on;
   $('#arrangeBtn').classList.toggle('on', on);
   renderShelves();
@@ -813,13 +891,68 @@ function showView(name) {
   if (name === 'notes') { renderAllNotes(); loadAllNotes(); }
   if (name === 'profile') renderProfile();
   setTab(name);
+  requestAnimationFrame(syncNavbar);
   if (name === 'hall') { ensureHall3D(); renderHall(); } else setHallFull(false);
   if (name === 'shelf') requestAnimationFrame(fillBookcase);
   hall3d?.setActive(name === 'hall');
   scrollTo({ top: 0 });
 }
 
-function setTab(name) { $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name)); }
+function setTab(name) {
+  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+  placeLens();
+}
+
+const lens = $('.tab-lens');
+function placeLens() {
+  const on = $('.tab.on');
+  lens.classList.toggle('show', Boolean(on?.offsetWidth));
+  if (!on?.offsetWidth) return;
+  lens.style.width = on.offsetWidth + 'px';
+  lens.style.transform = `translateX(${on.offsetLeft}px)`;
+}
+const lensObserver = new ResizeObserver(placeLens);
+$$('.tabbar .tab').forEach((el) => lensObserver.observe(el));
+
+const VIEW_IDS = { shelf: 'shelfView', hall: 'hallView', notes: 'notesView', profile: 'profileView' };
+const navbar = $('#navbar');
+let navFrame = 0;
+function syncNavbar() {
+  navFrame = 0;
+  const h1 = $(`#${VIEW_IDS[view]} .top h1`);
+  const on = Boolean(h1?.offsetParent) && h1.getBoundingClientRect().bottom < navbar.offsetHeight;
+  navbar.classList.toggle('on', on);
+  if (on) $('#navTitle').textContent = h1.textContent;
+}
+addEventListener('scroll', () => { if (!navFrame) navFrame = requestAnimationFrame(syncNavbar); }, { passive: true });
+
+function swipeToClose(sheet, close) {
+  let drag = null;
+  sheet.addEventListener('pointerdown', (e) => {
+    if (e.button || !e.target.closest('.grabber, .sheet-head') || e.target.closest('button')) return;
+    drag = { y: e.clientY, t: performance.now(), id: e.pointerId, dy: 0 };
+    sheet.setPointerCapture(e.pointerId);
+    sheet.classList.add('dragging');
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    if (drag?.id !== e.pointerId) return;
+    drag.dy = Math.max(0, e.clientY - drag.y);
+    sheet.style.transform = `translateY(${drag.dy}px)`;
+  });
+  const end = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    const { dy, t: t0 } = drag;
+    drag = null;
+    sheet.classList.remove('dragging');
+    if (dy > 90 || dy / Math.max(1, performance.now() - t0) > 0.6) {
+      sheet.style.transform = 'translateY(110%)';
+      setTimeout(() => { close(); sheet.style.transform = ''; }, 220);
+    } else sheet.style.transform = '';
+  };
+  sheet.addEventListener('pointerup', end);
+  sheet.addEventListener('pointercancel', end);
+}
+swipeToClose($('.menu-sheet'), () => menuClose?.());
 
 $$('.tab').forEach((t) => {
   t.onclick = () => {
@@ -1660,9 +1793,12 @@ function renderProfile() {
   $('#profileName').textContent = me.name || t('Читатель');
   $('#profileEmail').textContent = me.email;
   const notes = books.reduce((a, b) => a + (b.notes_count || 0), 0);
-  const stat = (label, v, id = '') => `<div><b${id ? ` id="${id}"` : ''}>${v}</b><span>${label}</span></div>`;
-  $('#stats').innerHTML = stat(t('Книг'), books.length) + stat(t('Заметок'), notes)
-    + stat(t('Серия, дн.'), '–', 'statStreak') + stat(t('Минут'), '–', 'statMinutes');
+  const stat = (label, v, ic, tone, id = '') => `<div><i class="tile ${tone}">${icon(ic)}</i><b${id ? ` id="${id}"` : ''}>${v}</b><span>${label}</span></div>`;
+  $('#stats').innerHTML = stat(t('Книг'), books.length, 'shelf', 'amber') + stat(t('Заметок'), notes, 'quote', 'rose')
+    + stat(t('Серия, дн.'), '–', 'flame', 'orange', 'statStreak') + stat(t('Минут'), '–', 'clock', 'teal', 'statMinutes');
+  const idleMin = Math.round(idle.limit / 60000);
+  $('#idleValue').textContent = t('{n} мин', { n: idleMin });
+  $('#idleNote').textContent = t('Сессия закроется после {n} минут без активности.', { n: idleMin });
   $('#profileNameInput').value = me.name || '';
   renderCharPicker();
   applyTheme(localStorage.getItem('theme') || 'auto');
@@ -1709,6 +1845,7 @@ async function signOut(notice) {
   try { await api.logout(); } catch {}
   hallDisconnect();
   books = [];
+  cancelSearch();
   showView('shelf');
   await clearImageCache();
   await showAuth();

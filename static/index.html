@@ -52,23 +52,40 @@
       <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
       <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 8 7 9.5 4-1.5 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
     </defs>
   </svg>
 
   <section id="auth" class="auth" hidden>
-    <div class="auth-art" aria-hidden="true">
-      <div class="mini-shelf"><i></i><i></i><i></i><i></i><i></i><b></b></div>
-    </div>
     <header class="auth-bar">
+      <button id="authBack" type="button" class="icon-btn" aria-label="Назад" hidden><svg class="ic"><use href="#i-back"/></svg></button>
+      <span class="auth-bar-gap"></span>
       <div id="authLang" class="lang-pill" role="group" aria-label="Язык">
         <button type="button" data-lang="kk" lang="kk">Қаз</button><button type="button" data-lang="ru" lang="ru">Рус</button>
       </div>
       <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
     </header>
-    <div class="auth-card">
+    <div id="authWelcome" class="auth-step welcome">
+      <div class="app-icon" aria-hidden="true"><div class="mini-shelf"><i></i><i></i><i></i><i></i><i></i><b></b></div></div>
       <h1 class="brand">Oqyrman</h1>
-      <p class="sub">Домашняя библиотека и общий читальный зал: корешки, обложки, заметки, цитаты и чтение вместе.</p>
+      <p class="sub">Домашняя библиотека и общий читальный зал</p>
+      <ul class="features">
+        <li><span class="tile amber"><svg class="ic"><use href="#i-shelf"/></svg></span><div><b>Ваши полки</b><small>Корешком или обложкой — как вам нравится</small></div></li>
+        <li><span class="tile teal"><svg class="ic"><use href="#i-camera"/></svg></span><div><b>Снимок за секунду</b><small>Камера сама находит края книги</small></div></li>
+        <li><span class="tile violet"><svg class="ic"><use href="#i-hall"/></svg></span><div><b>Читальный зал</b><small>Читайте вместе с другими в реальном времени</small></div></li>
+        <li><span class="tile rose"><svg class="ic"><use href="#i-quote"/></svg></span><div><b>Заметки и цитаты</b><small>Со страницами, всё в одном месте</small></div></li>
+      </ul>
+      <div class="welcome-actions">
+        <button type="button" class="btn primary big" data-auth="register">Создать аккаунт</button>
+        <button type="button" class="btn plain big" data-auth="login">У меня уже есть аккаунт</button>
+      </div>
+    </div>
+    <div id="authFormStep" class="auth-step auth-card" hidden>
+      <h1 id="authTitle" class="auth-title"></h1>
+      <p id="authLead" class="sub"></p>
       <div id="googleBox" class="google-box" hidden></div>
       <div id="passwordBox" hidden>
         <div id="authSeg" class="seg">
@@ -76,22 +93,26 @@
           <button type="button" data-mode="register">Регистрация</button>
         </div>
         <form id="authForm" class="form" novalidate>
-          <div class="field" id="nameField" hidden>
-            <label for="authName">Имя</label>
-            <input id="authName" name="name" autocomplete="nickname" maxlength="40" enterkeyhint="next" aria-describedby="nameErr">
-            <small id="nameErr" class="field-error" role="alert" hidden></small>
-          </div>
-          <div class="field">
-            <label for="authEmail">Email</label>
-            <input id="authEmail" name="email" type="email" inputmode="email" autocomplete="username email" autocapitalize="off" spellcheck="false" maxlength="254" enterkeyhint="next" required aria-describedby="emailErr">
-            <small id="emailErr" class="field-error" role="alert" hidden></small>
-          </div>
-          <div class="field">
-            <label for="authPassword">Пароль</label>
-            <div class="pw-wrap">
-              <input id="authPassword" name="password" type="password" autocomplete="current-password" maxlength="200" enterkeyhint="go" required aria-describedby="pwHint capsHint passwordErr">
-              <button id="pwToggle" type="button" class="pw-toggle" aria-label="Показать пароль" aria-pressed="false" aria-controls="authPassword"><svg class="ic"><use href="#i-eye"/></svg></button>
+          <div class="group">
+            <div class="field cell-field" id="nameField" hidden>
+              <label for="authName">Имя</label>
+              <input id="authName" name="name" autocomplete="nickname" maxlength="40" enterkeyhint="next" aria-describedby="nameErr">
             </div>
+            <div class="field cell-field">
+              <label for="authEmail">Email</label>
+              <input id="authEmail" name="email" type="email" inputmode="email" autocomplete="username email" autocapitalize="off" spellcheck="false" maxlength="254" enterkeyhint="next" required aria-describedby="emailErr">
+            </div>
+            <div class="field cell-field">
+              <label for="authPassword">Пароль</label>
+              <div class="pw-wrap">
+                <input id="authPassword" name="password" type="password" autocomplete="current-password" maxlength="200" enterkeyhint="go" required aria-describedby="pwHint capsHint passwordErr">
+                <button id="pwToggle" type="button" class="pw-toggle" aria-label="Показать пароль" aria-pressed="false" aria-controls="authPassword"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="form-notes">
+            <small id="nameErr" class="field-error" role="alert" hidden></small>
+            <small id="emailErr" class="field-error" role="alert" hidden></small>
             <div id="pwMeter" class="pw-meter" hidden aria-live="polite"><i></i><span></span></div>
             <small id="pwHint" class="field-hint" hidden>Минимум 8 символов. Надёжнее всего — фраза из нескольких слов.</small>
             <small id="capsHint" class="field-warn" hidden>Включён Caps Lock</small>
@@ -105,6 +126,7 @@
   </section>
 
   <div id="app" hidden>
+   <div id="navbar" class="navbar" aria-hidden="true"><span id="navTitle"></span></div>
    <div id="shelfView">
     <header class="top">
       <div class="top-text">
@@ -122,6 +144,15 @@
       <button id="arrangeDone" class="btn primary">Готово</button>
     </div>
 
+    <div id="searchBar" class="search-bar" hidden>
+      <label class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="shelfSearch" type="search" placeholder="Поиск по книгам" enterkeyhint="search" autocomplete="off" spellcheck="false" aria-label="Поиск по книгам">
+        <button id="searchClear" type="button" class="search-clear" aria-label="Очистить" hidden><svg class="ic"><use href="#i-close"/></svg></button>
+      </label>
+      <button id="searchCancel" type="button" class="search-cancel" hidden>Отмена</button>
+    </div>
+    <ul id="searchResults" class="group search-results" hidden></ul>
     <nav id="shelfNav" class="chips shelf-nav" hidden></nav>
     <main id="shelves" class="bookcase"></main>
    </div>
@@ -184,32 +215,50 @@
         </div>
       </header>
       <div class="page-body narrow">
-        <section class="card">
-          <div class="profile-head">
-            <div id="profileAvatar" class="avatar big"></div>
-            <div><b id="profileName"></b><p id="profileEmail" class="sub"></p></div>
-          </div>
-          <div id="stats" class="stats"></div>
+        <section class="profile-hero">
+          <div id="profileAvatar" class="avatar hero"></div>
+          <b id="profileName"></b>
+          <p id="profileEmail" class="sub"></p>
         </section>
-        <section class="card">
-          <h3 class="card-title">Как вас видят в зале</h3>
-          <input id="profileNameInput" class="name-input" maxlength="40" placeholder="Ваше имя" autocomplete="nickname" aria-label="Ваше имя">
-          <div id="charPicker" class="char-picker"></div>
+        <div id="stats" class="stats"></div>
+        <h3 class="group-title">Как вас видят в зале</h3>
+        <section class="group">
+          <label class="cell">
+            <span class="tile blue"><svg class="ic"><use href="#i-edit"/></svg></span>
+            <span class="cell-label">Имя</span>
+            <input id="profileNameInput" class="cell-input" maxlength="40" placeholder="Ваше имя" autocomplete="nickname" aria-label="Ваше имя">
+          </label>
+          <div class="cell-block"><div id="charPicker" class="char-picker"></div></div>
         </section>
-        <section class="card">
-          <h3 class="card-title">Оформление</h3>
-          <div id="themeSeg" class="seg">
-            <button data-mode="light">Светлая</button><button data-mode="dark">Тёмная</button><button data-mode="auto">Как в системе</button>
-          </div>
-          <h3 class="card-title">Язык</h3>
-          <div id="langSeg" class="seg">
-            <button data-lang="ru" lang="ru">Русский</button><button data-lang="kk" lang="kk">Қазақша</button>
+        <h3 class="group-title">Настройки</h3>
+        <section class="group">
+          <button id="themeRow" type="button" class="cell">
+            <span class="tile indigo"><svg class="ic"><use href="#i-moon"/></svg></span>
+            <span class="cell-label">Тема</span>
+            <span id="themeValue" class="cell-value"></span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+          <button id="langRow" type="button" class="cell">
+            <span class="tile sky"><svg class="ic"><use href="#i-globe"/></svg></span>
+            <span class="cell-label">Язык</span>
+            <span id="langValue" class="cell-value"></span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+        </section>
+        <h3 class="group-title">Безопасность</h3>
+        <section class="group">
+          <div class="cell">
+            <span class="tile green"><svg class="ic"><use href="#i-shield"/></svg></span>
+            <span class="cell-label">Автовыход</span>
+            <span id="idleValue" class="cell-value"></span>
           </div>
         </section>
+        <p id="idleNote" class="group-foot"></p>
       </div>
     </section>
 
     <nav class="tabbar" aria-label="Меню">
+      <i class="tab-lens" aria-hidden="true"></i>
       <button class="tab on" data-tab="shelf"><svg class="ic"><use href="#i-shelf"/></svg><span>Книги</span></button>
       <button class="tab" data-tab="hall"><svg class="ic"><use href="#i-hall"/></svg><span>Зал</span></button>
       <button id="addBtn" class="tab-add" aria-label="Добавить книгу"><svg class="ic"><use href="#i-plus"/></svg></button>

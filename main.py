@@ -24,6 +24,7 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 256 * 1024
 MAX_JSON_BYTES = 256 * 1024
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+PRIVATE_PREFIXES = ("/books", "/shelves", "/notes", "/auth", "/hall")
 log = logging.getLogger("app")
 MAX_SIDE = 800
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
@@ -163,7 +164,7 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault("Content-Security-Policy", csp)
     if request.headers.get("x-forwarded-proto") == "https":
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if request.url.path.startswith(("/books", "/notes", "/auth", "/hall")):
+    if request.url.path.startswith(PRIVATE_PREFIXES):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
 
