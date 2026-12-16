@@ -1937,11 +1937,11 @@ function loadSessions(seq = profileSeq) {
 
 $('#sessionsRow').onclick = async () => {
   const n = +$('#sessionsValue').textContent || 1;
+  if (n < 2) return toast(t('Других активных сеансов нет'));
   const v = await choose(t('Активные сеансы'), [
     { value: 'revoke', icon: 'logout', tone: 'red', label: t('Выйти на других устройствах'), sub: t('Этот сеанс останется'), danger: true },
   ], t('Вход выполнен на устройствах: {n}', { n }));
   if (v !== 'revoke') return;
-  if (n < 2) return toast(t('Других активных сеансов нет'));
   try {
     const r = await api.revokeSessions();
     toast(t('Завершено сеансов: {n}', { n: r.revoked }));
@@ -2206,8 +2206,11 @@ function onHallMessage(m) {
       break;
     case 'strolling': {
       const r = hall.readers.get(m.id);
-      if (r && m.room === hall.room) { r.strolling = m.strolling; renderRoom(); }
-      if (hall.me?.id === m.id) hall.me.strolling = m.strolling;
+      if (r && m.room === hall.room) {
+        Object.assign(r, { strolling: m.strolling, ends_at: m.ends_at, paused_at: m.paused_at });
+        renderRoom();
+      }
+      if (readerOpen === m.id) renderReader();
       break;
     }
     case 'join':
@@ -2307,10 +2310,42 @@ function ensureHall3D() {
     $('#hall3d').hidden = false;
     $('.room').classList.replace('is-loading', 'is-3d');
     hall3d.setActive(view === 'hall');
+    applySeason();
     renderRoom();
   }).catch(hallFallback).finally(() => { hall3dLoading = false; });
 }
 $('#hallReset').onclick = () => { haptic(); hall3d?.reset(); };
+
+const SEASONS = {
+  auto: { label: 'По календарю', icon: 'season', tone: 'indigo' },
+  classic: { label: 'Классика', icon: 'hall', tone: 'amber' },
+  winter: { label: 'Зима', icon: 'snow', tone: 'sky' },
+  spring: { label: 'Весна', icon: 'flower', tone: 'rose' },
+  summer: { label: 'Лето', icon: 'sunny', tone: 'green' },
+  autumn: { label: 'Осень', icon: 'leaf', tone: 'orange' },
+};
+const seasonPref = () => (SEASONS[localStorage.getItem('hallSeason')] ? localStorage.getItem('hallSeason') : 'auto');
+function applySeason() {
+  const shown = hall3d?.setSeason(seasonPref());
+  if (!shown) return;
+  const b = $('#hallSeason');
+  const label = `${t('Сезон зала')}: ${t(SEASONS[shown].label)}`;
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.querySelector('use').setAttribute('href', `#i-${SEASONS[shown].icon}`);
+}
+$('#hallSeason').onclick = async () => {
+  haptic();
+  closeStickers();
+  const pref = seasonPref();
+  const pick = await choose(t('Сезон зала'), Object.entries(SEASONS).map(([value, s]) => ({
+    value, label: t(s.label), icon: s.icon, tone: s.tone, on: value === pref,
+    sub: value === 'auto' ? t('Меняется вместе с временем года') : '',
+  })), t('Видно только вам'));
+  if (!pick) return;
+  localStorage.setItem('hallSeason', pick);
+  applySeason();
+};
 
 let walking = false, walkPos = null, walkSentAt = 0, walkTimer = 0;
 const WALK_EVERY = 120;
@@ -2403,46 +2438,51 @@ $('#stickerTray').onclick = (e) => {
   const html = stickerHTML(key, esc(t(STICKERS[key].label)));
   launchSticker(b, html, STICKERS[key].tone);
   closeStickers();
-  setTimeout(() => hall3d?.sticker('me', html), reduceMotion.matches ? 0 : 520);
 };
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 function launchSticker(from, html, tone) {
-  if (reduceMotion.matches || !from.animate) return;
+  const target = hall3d?.anchor('me');
+  if (!target || reduceMotion.matches || !from.animate) return hall3d?.sticker('me', html);
   const stage = $('#hall3d');
   const box = stage.getBoundingClientRect();
   const src = from.getBoundingClientRect();
   const fx = document.createElement('div');
   fx.className = 'stk-launch';
   fx.innerHTML = html;
+  fx.style.left = `${target.x}px`;
+  fx.style.top = `${target.y}px`;
   stage.append(fx);
-  const sx = src.left - box.left + src.width / 2, sy = src.top - box.top + src.height / 2;
-  const cx = box.width / 2, cy = box.height * 0.42;
-  fx.style.left = `${cx}px`;
-  fx.style.top = `${cy}px`;
-  const dx = sx - cx, dy = sy - cy;
+  const dx = src.left - box.left + src.width / 2 - target.x;
+  const dy = src.top - box.top + src.height / 2 - target.y;
+  const lift = Math.min(90, Math.abs(dy) * 0.5 + 40);
   const fly = fx.animate([
-    { transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(1.2)`, opacity: 0.9 },
-    { transform: 'translate(-50%, -50%) scale(1.9) rotate(-6deg)', opacity: 1, offset: 0.35 },
-    { transform: 'translate(-50%, -50%) scale(1.55) rotate(4deg)', offset: 0.5 },
-    { transform: 'translate(-50%, -50%) scale(1.7) rotate(-2deg)', offset: 0.62 },
-    { transform: 'translate(-50%, -50%) translateY(-30px) scale(.4)', opacity: 0 },
-  ], { duration: 900, easing: 'cubic-bezier(.2,.8,.2,1)' });
-  fly.onfinish = () => fx.remove();
+    { transform: `translate(-50%, -100%) translate(${dx}px, ${dy}px) scale(1.15)`, opacity: 1 },
+    { transform: `translate(-50%, -100%) translate(${dx * 0.45}px, ${dy * 0.45 - lift}px) scale(1.7) rotate(-8deg)`, offset: 0.45 },
+    { transform: 'translate(-50%, -100%) translateY(-10px) scale(.88) rotate(4deg)', offset: 0.8 },
+    { transform: 'translate(-50%, -100%) scale(1) rotate(-4deg)' },
+  ], { duration: 640, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  fly.onfinish = () => {
+    hall3d?.sticker('me', html, true);
+    fx.remove();
+    burst(stage, target.x, target.y - 30, tone);
+  };
+}
+
+function burst(stage, x, y, tone) {
   const colors = [tone, '#ffd23f', '#ff6b8b', '#5e5ce6', '#22a55b'];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 10; i++) {
     const dot = document.createElement('i');
     dot.className = 'stk-spark';
-    dot.style.left = `${cx}px`;
-    dot.style.top = `${cy}px`;
+    dot.style.left = `${x}px`;
+    dot.style.top = `${y}px`;
     dot.style.background = colors[i % colors.length];
     stage.append(dot);
-    const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4, r = 70 + Math.random() * 50;
+    const a = (i / 10) * Math.PI * 2 + Math.random() * 0.5, r = 46 + Math.random() * 34;
     dot.animate([
-      { transform: 'translate(-50%, -50%) scale(.4)', opacity: 0 },
-      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.15 },
-      { transform: `translate(-50%, -50%) translate(${Math.cos(a) * r}px, ${Math.sin(a) * r}px) rotate(${Math.round(Math.random() * 360)}deg) scale(.6)`, opacity: 0 },
-    ], { duration: 760, delay: 220, easing: 'cubic-bezier(.15,.7,.3,1)', fill: 'backwards' }).onfinish = () => dot.remove();
+      { transform: 'translate(-50%, -50%) scale(.5)', opacity: 1 },
+      { transform: `translate(-50%, -50%) translate(${Math.cos(a) * r}px, ${Math.sin(a) * r}px) rotate(${Math.round(Math.random() * 360)}deg) scale(.4)`, opacity: 0 },
+    ], { duration: 620, easing: 'cubic-bezier(.15,.7,.3,1)' }).onfinish = () => dot.remove();
   }
 }
 
@@ -2475,7 +2515,7 @@ function renderRoom() {
     const list = [...hall.readers.values()]
       .filter((r) => r.seat >= 0 && r.seat < hall.seats)
       .map((r) => {
-        const mine = hall.me?.id === r.id;
+        const mine = isMine(r);
         return { ...r, mine, strolling: !!r.strolling || (mine && walking) };
       });
     hall3d.sync(list, hall.room);
@@ -2484,6 +2524,8 @@ function renderRoom() {
   renderRoomTabs();
   tickHall();
 }
+
+const isMine = (r) => !!r && (r.mine || hall.me?.id === r.id);
 
 function leaveSeat(id) {
   hall.readers.delete(id);
@@ -2496,7 +2538,7 @@ function renderHallPanel() {
     const r = hall.me;
     panel.innerHTML = `
       <div class="my-session">
-        <div class="ring" id="myRing"><div><b id="myLeft"></b><small>${t('осталось')}</small></div></div>
+        <div class="ring" id="myRing"><div><b id="myLeft"></b><small>${t(r.paused_at ? 'пауза' : 'осталось')}</small></div></div>
         <div>
           <small>${t('Вы читаете')}</small>
           <b class="title">${esc(r.book)}</b>
@@ -2504,7 +2546,7 @@ function renderHallPanel() {
           <span id="myCheers" class="my-cheers">${r.cheers ? esc(t('Поддержали: {n}', { n: r.cheers })) : ''}</span>
         </div>
       </div>
-      ${walking ? `<p class="my-stroll">${icon('walk')}${esc(t('Вы разминаетесь — кресло и таймер ждут вас'))}</p><button id="backSeat" class="btn primary">${t('Вернуться в кресло')}</button>` : ''}
+      ${walking ? `<p class="my-stroll">${icon('walk')}${esc(t('Вы разминаетесь — таймер на паузе до 10 минут, кресло ждёт вас'))}</p><button id="backSeat" class="btn primary">${t('Вернуться в кресло')}</button>` : ''}
       <button id="standBtn" class="btn danger-ghost">${t('Встать из кресла')}</button>`;
     if (walking) $('#backSeat').onclick = () => { haptic(); setWalking(false); };
     $('#standBtn').onclick = async () => {
@@ -2550,11 +2592,14 @@ function renderHallPanel() {
   };
 }
 
+const PAUSE_LIMIT = 600000;
+const leftOf = (r, now) => (r.paused_at ? r.ends_at + Math.min(now - r.paused_at, PAUSE_LIMIT) : r.ends_at) - now;
+
 function tickHall() {
   const now = nowServer();
   for (const t of $$('#hallLabels time')) t.textContent = leftText(+t.dataset.ends - now);
   if (hall.me && $('#myLeft')) {
-    const left = hall.me.ends_at - now;
+    const left = leftOf(hall.me, now);
     $('#myLeft').textContent = leftText(left, true);
     $('#myRing').style.setProperty('--p', String(1 - Math.max(0, left) / (hall.me.minutes * 60000)));
   }
@@ -2579,6 +2624,7 @@ function closeReader() {
 }
 
 function cheersText(r, mine) {
+  if (r.supported) return r.cheers > 1 ? t('Вы и ещё {n} поддержали читателя', { n: r.cheers - 1 }) : t('Вы поддержали читателя');
   if (r.cheers) return t('Поддержали: {n}', { n: r.cheers });
   return t(mine ? 'Здесь появятся реакции других читателей' : 'Поддержите читателя — он увидит реакцию');
 }
@@ -2586,13 +2632,13 @@ function cheersText(r, mine) {
 function renderReader() {
   const r = readerOpen && hall.readers.get(readerOpen);
   if (!r) return closeReader();
-  const mine = hall.me?.id === r.id;
+  const mine = isMine(r);
   $('#readerName').textContent = mine ? t('Вы') : r.name;
   $('#readerBody').innerHTML = `
     <div class="reader-hero">
       <i class="av" data-char="${charOf(r.character)}">${portrait(r.character)}</i>
       <div>
-        <span class="status${r.online ? ' on' : ''}">${esc(t(r.online ? 'Читает сейчас' : 'Дремлет'))}</span>
+        <span class="status${r.online ? ' on' : ''}">${esc(t(r.strolling ? 'Разминается' : r.online ? 'Читает сейчас' : 'Дремлет'))}</span>
         <small>${esc(t('Зал {room} · кресло {seat}', { room: r.room + 1, seat: r.seat + 1 }))}</small>
       </div>
     </div>
@@ -2613,16 +2659,22 @@ function renderReader() {
 function tickReader(now) {
   const r = readerOpen && hall.readers.get(readerOpen);
   if (!r || !$('#readerLeft')) return;
-  const left = Math.max(0, r.ends_at - now);
+  const left = Math.max(0, leftOf(r, now));
   $('#readerLeft').textContent = leftText(left, true);
   $('#readerBar').style.width = `${Math.round((1 - left / (r.minutes * 60000)) * 100)}%`;
 }
 
 $('#readerBody').onclick = (e) => {
   const b = e.target.closest('.react');
-  if (!b || !readerOpen || Date.now() - reactedAt < REACT_COOLDOWN) return;
-  if (!hallSend({ type: 'react', to: readerOpen, emoji: b.dataset.emoji })) return;
+  const r = readerOpen && hall.readers.get(readerOpen);
+  if (!b || !r || isMine(r) || Date.now() - reactedAt < REACT_COOLDOWN) return;
+  if (!hallSend({ type: 'react', to: r.id, emoji: b.dataset.emoji })) return;
   reactedAt = Date.now();
+  if (!r.supported) {
+    r.supported = true;
+    r.cheers = (r.cheers || 0) + 1;
+    $('#readerCheers').textContent = cheersText(r, false);
+  }
   haptic();
   b.classList.remove('sent');
   void b.offsetWidth;
@@ -2649,7 +2701,7 @@ function onReaction(m) {
     if (mine) mine.textContent = t('Поддержали: {n}', { n: m.cheers });
   }
   hall3d?.react(m.id, REACTIONS[m.emoji] || '');
-  if (readerOpen === m.id && r) $('#readerCheers').textContent = cheersText(r, hall.me?.id === m.id);
+  if (readerOpen === m.id && r) $('#readerCheers').textContent = cheersText(r, isMine(r));
 }
 
 const GOALS = [10, 15, 20, 30, 45, 60];

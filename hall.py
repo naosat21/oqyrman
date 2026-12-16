@@ -5,7 +5,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -28,6 +28,7 @@ WALK_CAPACITY = 24
 WALK_PER_SECOND = 12.0
 WALK_INTERVAL = 0.08
 VERIFY_INTERVAL = 10.0
+PAUSE_LIMIT = 600.0
 WEEK_DAYS = 7
 UNTITLED = "Книга без названия"
 ANONYMOUS = "Читатель"
@@ -82,8 +83,18 @@ class Reader:
     tz_offset: int
     room: int = 0
     seat: int = 0
-    cheers: int = 0
     strolling: bool = False
+    paused_at: float | None = None
+    supporters: set[str] = field(default_factory=set)
+
+    @property
+    def cheers(self) -> int:
+        return len(self.supporters)
+
+    def deadline(self, now: float) -> float:
+        if self.paused_at is None:
+            return self.ends_at
+        return self.ends_at + min(now - self.paused_at, PAUSE_LIMIT)
 
     def public(self, online: bool) -> dict:
         return {
@@ -100,6 +111,7 @@ class Reader:
             "online": online,
             "cheers": self.cheers,
             "strolling": self.strolling,
+            "paused_at": ms(self.paused_at) if self.paused_at is not None else None,
         }
 
     def private(self) -> dict:
@@ -281,7 +293,10 @@ class Hall:
                 self._push(client, message)
 
     def _snapshot(self, client: Client) -> None:
-        readers = [r.public(self._online(r.user_id)) for r in self.rooms[client.room] if r]
+        readers = [
+            {**r.public(self._online(r.user_id)), "mine": r.user_id == client.user_id, "supported": client.user_id in r.supporters}
+            for r in self.rooms[client.room] if r
+        ]
         self._push(client, encode({
             "type": "room",
             "room": client.room,
@@ -368,8 +383,14 @@ class Hall:
                 while self.deadlines and self.deadlines[0][0] <= now:
                     _, session_id = heapq.heappop(self.deadlines)
                     reader = self.sessions.get(session_id)
-                    if reader and reader.ends_at <= now:
+                    if not reader:
+                        continue
+                    deadline = reader.deadline(now)
+                    if deadline <= now:
+                        reader.ends_at, reader.paused_at = deadline, None
                         self._complete(reader)
+                    elif reader.paused_at is not None:
+                        heapq.heappush(self.deadlines, (reader.ends_at + PAUSE_LIMIT, session_id))
                 delay = self.deadlines[0][0] - now if self.deadlines else None
                 self.wake.clear()
             try:
@@ -502,7 +523,21 @@ class Hall:
         if reader.strolling == strolling:
             return
         reader.strolling = strolling
-        self._to_room(reader.room, {"type": "strolling", "room": reader.room, "id": reader.session_id, "strolling": strolling})
+        now = time.time()
+        if strolling:
+            reader.paused_at = now
+            heapq.heappush(self.deadlines, (reader.ends_at + PAUSE_LIMIT, reader.session_id))
+        elif reader.paused_at is not None:
+            reader.ends_at = reader.deadline(now)
+            reader.paused_at = None
+            db.extend_reading(reader.session_id, iso(reader.ends_at))
+            heapq.heappush(self.deadlines, (reader.ends_at, reader.session_id))
+        self.wake.set()
+        self._to_room(reader.room, {
+            "type": "strolling", "room": reader.room, "id": reader.session_id, "strolling": strolling,
+            "ends_at": ms(reader.ends_at), "paused_at": ms(reader.paused_at) if reader.paused_at is not None else None,
+        })
+        self._to_user(reader.user_id, {"type": "me", "reader": reader.private()})
 
     def _react(self, client: Client, to: str, emoji: str) -> None:
         target = self.sessions.get(to)
@@ -512,7 +547,7 @@ class Hall:
         if now - self.reacted.get(client.user_id, 0.0) < REACT_INTERVAL:
             return
         self.reacted[client.user_id] = now
-        target.cheers += 1
+        target.supporters.add(client.user_id)
         self._to_room(target.room, {"type": "react", "room": target.room, "id": target.session_id, "emoji": emoji, "cheers": target.cheers})
 
     def _error(self, client: Client, message: str) -> None:

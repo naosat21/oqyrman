@@ -1284,6 +1284,8 @@ button.cell:active { background: var(--g-fill-2); transform: none; }
 .stk b { font: 800 12px/1.1 var(--sans); color: color-mix(in srgb, var(--stk) 70%, #1a1410); white-space: nowrap; }
 .h3-sticker { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2200; }
 .h3-sticker > .stk { animation: sticker-in .6s cubic-bezier(.3,1.6,.5,1) both, stk-float 2.8s ease-in-out .6s forwards; transform-origin: 50% 100%; }
+.h3-sticker.landed > .stk { animation: stk-float 2.8s ease-in-out forwards; }
+.h3-sticker.leaving { opacity: 0; transform-origin: 50% 100%; transition: opacity .35s ease; }
 .stk-launch { position: absolute; z-index: 6; pointer-events: none; will-change: transform, opacity; }
 .stk-spark { position: absolute; z-index: 5; width: 9px; height: 9px; border-radius: 3px; pointer-events: none; will-change: transform, opacity; }
 @keyframes sticker-in { 0% { opacity: 0; transform: translateY(16px) scale(.3); } 60% { opacity: 1; transform: translateY(-4px) scale(1.15); } 100% { transform: scale(1) rotate(-4deg); } }

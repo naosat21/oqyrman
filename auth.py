@@ -114,8 +114,6 @@ def _new_user(email: str, name: str, **extra) -> dict:
     user = {"id": str(uuid.uuid4()), "email": email, "name": name, "created_at": _iso(_now()), **extra}
     if not db.create_user(user):
         raise HTTPException(409, "Этот email уже зарегистрирован")
-    if db.count_users() == 1:
-        db.claim_orphan_books(user["id"])
     return db.get_user(user["id"])
 
 def _client_ip(request: Request) -> str:

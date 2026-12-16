@@ -37,6 +37,7 @@ async def lifespan(_: FastAPI):
     await hall.start()
     yield
     await hall.stop()
+    db.close_db()
 
 app = FastAPI(title="Oqyrman", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
