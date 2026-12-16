@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 import auth
 import db
-from schemas import DURATIONS, AckMessage, HallMessage, LeaveMessage, ReactMessage, SitMessage, ViewMessage
+from schemas import DURATIONS, AckMessage, HallMessage, LeaveMessage, ReactMessage, SitMessage, StickerMessage, StopMessage, ViewMessage, WalkMessage
 
 SEATS = 12
 MAX_MESSAGE = 2048
@@ -23,6 +23,11 @@ RATE_CAPACITY = 20
 RATE_PER_SECOND = 2.0
 QUEUE_SIZE = 64
 REACT_INTERVAL = 1.5
+STICKER_INTERVAL = 2.0
+WALK_CAPACITY = 24
+WALK_PER_SECOND = 12.0
+WALK_INTERVAL = 0.08
+VERIFY_INTERVAL = 10.0
 WEEK_DAYS = 7
 UNTITLED = "Книга без названия"
 ANONYMOUS = "Читатель"
@@ -78,6 +83,7 @@ class Reader:
     room: int = 0
     seat: int = 0
     cheers: int = 0
+    strolling: bool = False
 
     def public(self, online: bool) -> dict:
         return {
@@ -93,13 +99,39 @@ class Reader:
             "seat": self.seat,
             "online": online,
             "cheers": self.cheers,
+            "strolling": self.strolling,
         }
 
     def private(self) -> dict:
         return {**self.public(True), "book_id": self.book_id}
 
+@dataclass(eq=False, slots=True)
+class Stroller:
+    id: str
+    user_id: str
+    name: str
+    character: str
+    room: int
+    x: float
+    z: float
+    yaw: float
+    reader: str | None = None
+    owner: "Client | None" = None
+    sent: float = 0.0
+
+    def public(self) -> dict:
+        return {
+            "id": self.id,
+            "reader": self.reader,
+            "name": self.name,
+            "character": self.character,
+            "x": round(self.x, 2),
+            "z": round(self.z, 2),
+            "yaw": round(self.yaw, 3),
+        }
+
 class Client:
-    __slots__ = ("ws", "user_id", "token_hash", "tz_offset", "room", "queue", "tokens", "stamp", "writer", "closed")
+    __slots__ = ("ws", "user_id", "token_hash", "tz_offset", "room", "queue", "tokens", "stamp", "walk_tokens", "walk_stamp", "verified", "writer", "closed")
 
     def __init__(self, ws: WebSocket, user_id: str, token_hash: str, tz_offset: int):
         self.ws = ws
@@ -110,6 +142,9 @@ class Client:
         self.queue: asyncio.Queue[str | None] = asyncio.Queue(QUEUE_SIZE)
         self.tokens = float(RATE_CAPACITY)
         self.stamp = time.monotonic()
+        self.walk_tokens = float(WALK_CAPACITY)
+        self.walk_stamp = self.stamp
+        self.verified = self.stamp
         self.closed = False
         self.writer = asyncio.create_task(self._write())
 
@@ -137,6 +172,18 @@ class Client:
             return False
         self.tokens -= 1
         return True
+
+    def allow_walk(self) -> bool:
+        now = time.monotonic()
+        self.walk_tokens = min(WALK_CAPACITY, self.walk_tokens + (now - self.walk_stamp) * WALK_PER_SECOND)
+        self.walk_stamp = now
+        if self.walk_tokens < 1:
+            return False
+        self.walk_tokens -= 1
+        return True
+
+    def needs_check(self) -> bool:
+        return time.monotonic() - self.verified >= VERIFY_INTERVAL
 
     async def close(self, code: int = CLOSE_NORMAL) -> None:
         if self.closed:
@@ -166,6 +213,8 @@ class Hall:
         self.user_clients: dict[str, set[Client]] = defaultdict(set)
         self.deadlines: list[tuple[float, str]] = []
         self.reacted: dict[str, float] = {}
+        self.strollers: dict[str, Stroller] = {}
+        self.stickered: dict[str, float] = {}
         self.wake = asyncio.Event()
         self.timer: asyncio.Task | None = None
 
@@ -214,6 +263,12 @@ class Hall:
         for client in tuple(self.viewers.get(room, ())):
             self._push(client, message)
 
+    def _to_others(self, room: int, sender: Client | None, payload: dict) -> None:
+        message = encode(payload)
+        for client in tuple(self.viewers.get(room, ())):
+            if client is not sender:
+                self._push(client, message)
+
     def _to_user(self, user_id: str, payload: dict) -> None:
         message = encode(payload)
         for client in tuple(self.user_clients.get(user_id, ())):
@@ -233,10 +288,14 @@ class Hall:
             "rooms": self._occupancy(),
             "seats": SEATS,
             "readers": readers,
+            "walkers": [w.public() for w in self.strollers.values() if w.room == client.room and w.owner is not client],
             "now": ms(time.time()),
         }))
 
     def _view(self, client: Client, room: int) -> None:
+        stroller = self.strollers.get(client.user_id)
+        if stroller and stroller.owner is client and stroller.room != room:
+            self._unstroll(stroller)
         self.viewers[client.room].discard(client)
         client.room = room
         self.viewers[room].add(client)
@@ -273,6 +332,9 @@ class Hall:
                 self._view(client, 0)
 
     def _release(self, reader: Reader, reason: str) -> None:
+        stroller = self.strollers.get(reader.user_id)
+        if stroller and stroller.reader == reader.session_id:
+            self._unstroll(stroller)
         self._unseat(reader)
         self._to_room(reader.room, {"type": "leave", "room": reader.room, "id": reader.session_id, "reason": reason})
         self._to_user(reader.user_id, {"type": "me", "reader": None})
@@ -342,18 +404,22 @@ class Hall:
     async def disconnect(self, client: Client) -> None:
         async with self.lock:
             self.viewers[client.room].discard(client)
+            stroller = self.strollers.get(client.user_id)
+            if stroller and stroller.owner is client:
+                self._unstroll(stroller)
             clients = self.user_clients.get(client.user_id)
             if clients is not None:
                 clients.discard(client)
                 if not clients:
                     del self.user_clients[client.user_id]
                     self.reacted.pop(client.user_id, None)
+                    self.stickered.pop(client.user_id, None)
                     mine = self.by_user.get(client.user_id)
                     if mine:
                         self._to_room(mine.room, {"type": "presence", "room": mine.room, "id": mine.session_id, "online": False})
         await client.shutdown()
 
-    async def handle(self, client: Client, message: ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage) -> None:
+    async def handle(self, client: Client, message: ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage | WalkMessage | StopMessage | StickerMessage) -> None:
         async with self.lock:
             match message:
                 case ViewMessage(room=room):
@@ -371,6 +437,72 @@ class Hall:
                     db.mark_seen(client.user_id, session_id)
                 case ReactMessage(to=to, emoji=emoji):
                     self._react(client, to, emoji)
+                case WalkMessage(x=x, z=z, yaw=yaw):
+                    self._walk(client, x, z, yaw)
+                case StickerMessage(sticker=sticker):
+                    self._sticker(client, sticker)
+                case StopMessage():
+                    stroller = self.strollers.get(client.user_id)
+                    if stroller and stroller.owner is client:
+                        self._unstroll(stroller)
+
+    def _walk(self, client: Client, x: float, z: float, yaw: float) -> None:
+        reader = self.by_user.get(client.user_id)
+        if reader and reader.room != client.room:
+            return
+        stroller = self.strollers.get(client.user_id)
+        if stroller and (stroller.room != client.room or stroller.reader != (reader.session_id if reader else None)):
+            self._unstroll(stroller)
+            stroller = None
+        if stroller is None:
+            user = db.get_user(client.user_id)
+            if not user:
+                return
+            stroller = Stroller(str(uuid.uuid4()), client.user_id, user["name"] or ANONYMOUS, user["character"], client.room, x, z, yaw)
+            self.strollers[client.user_id] = stroller
+            stroller.owner = client
+            if reader:
+                stroller.reader = reader.session_id
+                self._set_strolling(reader, True)
+        if stroller.owner is not client:
+            if stroller.owner is not None:
+                self._push(stroller.owner, encode({"type": "walk_taken"}))
+            stroller.owner = client
+        stroller.x, stroller.z, stroller.yaw = x, z, yaw
+        now = time.monotonic()
+        if now - stroller.sent < WALK_INTERVAL:
+            return
+        stroller.sent = now
+        self._to_others(stroller.room, stroller.owner, {"type": "walk", "room": stroller.room, **stroller.public()})
+
+    def _sticker(self, client: Client, sticker: str) -> None:
+        reader = self.by_user.get(client.user_id)
+        stroller = self.strollers.get(client.user_id)
+        if stroller and stroller.room == client.room:
+            actor = stroller.id
+        elif reader and reader.room == client.room:
+            actor = reader.session_id
+        else:
+            return self._error(client, "Сядьте в кресло или прогуляйтесь по залу, чтобы отправить стикер")
+        now = time.monotonic()
+        if now - self.stickered.get(client.user_id, 0.0) < STICKER_INTERVAL:
+            return
+        self.stickered[client.user_id] = now
+        self._to_others(client.room, client, {"type": "sticker", "room": client.room, "id": actor, "sticker": sticker})
+
+    def _unstroll(self, stroller: Stroller) -> None:
+        if self.strollers.get(stroller.user_id) is stroller:
+            del self.strollers[stroller.user_id]
+        self._to_others(stroller.room, stroller.owner, {"type": "unwalk", "room": stroller.room, "id": stroller.id})
+        reader = self.sessions.get(stroller.reader) if stroller.reader else None
+        if reader:
+            self._set_strolling(reader, False)
+
+    def _set_strolling(self, reader: Reader, strolling: bool) -> None:
+        if reader.strolling == strolling:
+            return
+        reader.strolling = strolling
+        self._to_room(reader.room, {"type": "strolling", "room": reader.room, "id": reader.session_id, "strolling": strolling})
 
     def _react(self, client: Client, to: str, emoji: str) -> None:
         target = self.sessions.get(to)
@@ -419,6 +551,9 @@ class Hall:
             "ends_at": iso(reader.ends_at),
         }):
             return self._error(client, "Вы уже читаете")
+        stroller = self.strollers.get(client.user_id)
+        if stroller:
+            self._unstroll(stroller)
         self._seat(reader)
         self._view(client, reader.room)
         self._to_room(reader.room, {"type": "join", "room": reader.room, "reader": reader.public(True)})
@@ -461,15 +596,22 @@ async def hall_socket(ws: WebSocket, tz: int = Query(0, ge=-840, le=840)):
             if len(text) > MAX_MESSAGE:
                 await client.close(CLOSE_TOO_BIG)
                 break
-            if not client.allow():
-                await client.close(CLOSE_POLICY)
-                break
-            if not auth.session_valid(client.token_hash, user_id):
-                await client.close(CLOSE_UNAUTHORIZED)
-                break
             try:
                 parsed = HallMessage.validate_json(text)
             except ValidationError:
+                parsed = None
+            if isinstance(parsed, WalkMessage):
+                if not client.allow_walk():
+                    continue
+            elif not client.allow():
+                await client.close(CLOSE_POLICY)
+                break
+            if client.needs_check():
+                if not auth.session_valid(client.token_hash, user_id):
+                    await client.close(CLOSE_UNAUTHORIZED)
+                    break
+                client.verified = time.monotonic()
+            if parsed is None:
                 hall._error(client, "Неверная команда")
                 continue
             await hall.handle(client, parsed)

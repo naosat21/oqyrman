@@ -86,6 +86,9 @@ const api = {
   deleteNote: (id) => request('/notes/' + id, { method: 'DELETE' }),
   updateMe: (d) => request('/auth/me', json('PATCH', d)),
   hallStats: () => request('/hall/stats?tz=' + new Date().getTimezoneOffset()),
+  changePassword: (d) => request('/auth/password', json('POST', d)),
+  sessions: () => request('/auth/sessions'),
+  revokeSessions: () => request('/auth/sessions/revoke', { method: 'POST' }),
 };
 
 function upsertBook(data) {
@@ -160,7 +163,9 @@ window.addEventListener('langchange', () => {
   renderHall();
   renderRoom();
   renderToday();
+  renderWalkUI();
   if (readerOpen) renderReader();
+  if (!$('#stickerTray').hidden) renderStickers();
 });
 renderLangSeg();
 
@@ -188,8 +193,36 @@ function authError(msg) {
 
 const authForm = $('#authForm');
 const pwInput = $('#authPassword');
+const confirmInput = $('#authConfirm');
 const EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
-const COMMON_PW = new Set(['12345678', '123456789', '1234567890', '11111111', '00000000', 'password', 'password1', 'password123', 'qwertyui', 'qwerty123', 'qwertyuiop', '1q2w3e4r', 'asdfghjk', 'iloveyou', 'abc12345', 'admin123', 'йцукенгш', 'пароль123']);
+const COMMON_PW = new Set([
+  '12345678', '123456789', '1234567890', '12345678910', '123123123', '11111111', '00000000', '87654321',
+  'password', 'password1', 'password123', 'passw0rd', 'qwertyui', 'qwerty123', 'qwertyuiop', '1q2w3e4r',
+  '1q2w3e4r5t', 'asdfghjk', 'zxcvbnm1', 'iloveyou', 'sunshine', 'princess', 'football', 'baseball',
+  'abc12345', 'aa123456', 'admin123', 'welcome1', 'letmein1', '11223344', '12341234', 'qazwsxedc',
+  'йцукенгш', 'пароль123', 'qwerty12', '123qweasd', 'q1w2e3r4', '1qaz2wsx', 'superman', 'starwars',
+  'qwerty', 'pass', 'admin', 'welcome', 'letmein', 'monkey', 'dragon', 'master', 'shadow', 'michael',
+  'пароль', 'привет', 'любовь', 'солнышко', 'qazwsx', 'zaq12wsx', 'trustno1', 'freedom', 'whatever',
+]);
+const PW_SEQ = ['01234567890', 'abcdefghijklmnopqrstuvwxyz', 'qwertyuiopasdfghjklzxcvbnm', 'qazwsxedcrfvtgbyhnujmikolp', 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя', 'йцукенгшщзхъфывапролджэячсмитьбю']
+  .flatMap((q) => [q, [...q].reverse().join('')]);
+
+function weakPart(s) {
+  if (COMMON_PW.has(s) || new Set(s).size < 4 || PW_SEQ.some((q) => q.includes(s))) return true;
+  for (let k = 1; k <= s.length / 2; k++) if (s.length % k === 0 && s.slice(0, k).repeat(s.length / k) === s) return true;
+  return false;
+}
+
+function trivialPw(p) {
+  const low = p.toLowerCase();
+  const core = low.replace(/[^\p{L}]+$/u, '');
+  return weakPart(low) || (core.length >= 4 && weakPart(core) && low.length - core.length <= 6);
+}
+
+function hasIdentity(p, email, name) {
+  const low = p.toLowerCase();
+  return [email.split('@')[0], ...name.toLowerCase().split(/\s+/)].some((part) => part.length >= 4 && low.includes(part));
+}
 
 function fieldError(name, msg) {
   const el = $('#' + name + 'Err'), input = authForm.elements[name];
@@ -200,7 +233,7 @@ function fieldError(name, msg) {
 }
 
 function clearAuthErrors() {
-  for (const n of ['name', 'email', 'password']) fieldError(n, '');
+  for (const n of ['name', 'email', 'password', 'confirm']) fieldError(n, '');
   authError('');
 }
 
@@ -208,24 +241,41 @@ function pwScore(p) {
   if (!p) return 0;
   const kinds = [/\p{Ll}/u, /\p{Lu}/u, /\d/, /[^\p{L}\d]/u].filter((r) => r.test(p)).length;
   let s = (p.length >= 8) + (p.length >= 12) + (kinds >= 2) + (kinds >= 3 || p.length >= 16);
-  if (COMMON_PW.has(p.toLowerCase()) || new Set(p).size < 4) s = Math.min(s, 1);
+  if (trivialPw(p)) s = Math.min(s, 1);
   return Math.max(1, s);
 }
 
-function renderPwMeter() {
-  const meter = $('#pwMeter'), p = pwInput.value;
-  meter.hidden = authMode !== 'register' || !p;
-  if (meter.hidden) return;
+const PW_LEVELS = [null, ['Слабый пароль', 'var(--danger)'], ['Средний пароль', '#e0a23a'], ['Хороший пароль', 'var(--ok)'], ['Надёжный пароль', 'var(--ok)']];
+
+function paintMeter(meter, p) {
+  meter.hidden = !p;
+  if (!p) return;
   const s = pwScore(p);
-  const levels = [null, ['Слабый пароль', 'var(--danger)'], ['Средний пароль', '#e0a23a'], ['Хороший пароль', 'var(--ok)'], ['Надёжный пароль', 'var(--ok)']];
   meter.style.setProperty('--w', s * 25 + '%');
-  meter.style.setProperty('--c', levels[s][1]);
-  $('span', meter).textContent = t(levels[s][0]);
+  meter.style.setProperty('--c', PW_LEVELS[s][1]);
+  $('span', meter).textContent = t(PW_LEVELS[s][0]);
+}
+
+function renderPwMeter() {
+  const reg = authMode === 'register', p = pwInput.value, c = confirmInput.value;
+  paintMeter($('#pwMeter'), reg ? p : '');
+  const rules = $('#pwRules');
+  rules.hidden = !reg || (!p && !c);
+  const email = authForm.elements.email.value.trim().toLowerCase();
+  const name = authForm.elements.name.value.trim();
+  const state = {
+    length: p.length >= 8,
+    simple: p.length >= 8 && !trivialPw(p),
+    identity: !!p && !hasIdentity(p, email, name),
+    match: !!c && c === p,
+  };
+  for (const li of $$('li', rules)) li.classList.toggle('ok', state[li.dataset.rule]);
+  $('#confirmMark').hidden = !state.match;
 }
 
 function setPwVisible(on) {
   const start = pwInput.selectionStart, end = pwInput.selectionEnd;
-  pwInput.type = on ? 'text' : 'password';
+  pwInput.type = confirmInput.type = on ? 'text' : 'password';
   const btn = $('#pwToggle');
   btn.setAttribute('aria-pressed', String(on));
   btn.setAttribute('aria-label', t(on ? 'Скрыть пароль' : 'Показать пароль'));
@@ -269,10 +319,12 @@ function renderAuthMode() {
     x.setAttribute('aria-pressed', String(x.dataset.mode === authMode));
   });
   $('#nameField').hidden = !reg;
+  $('#confirmField').hidden = !reg;
+  $('#pwSafe').hidden = !reg;
   $('#pwHint').hidden = !reg;
   $('#authSubmitText').textContent = t(reg ? 'Создать аккаунт' : 'Войти');
   pwInput.autocomplete = reg ? 'new-password' : 'current-password';
-  pwInput.enterKeyHint = reg ? 'done' : 'go';
+  pwInput.enterKeyHint = reg ? 'next' : 'go';
   setPwVisible(pwInput.type === 'text');
   renderPwMeter();
 }
@@ -290,8 +342,13 @@ function validateAuth(d) {
   else if (d.email.length > 254 || !EMAIL_RE.test(d.email)) errs.email = t('Неверный формат email');
   if (!d.password) errs.password = t('Введите пароль');
   else if (authMode === 'register' && d.password.length < 8) errs.password = t('Пароль должен быть не короче 8 символов');
-  else if (authMode === 'register' && pwScore(d.password) < 2) errs.password = t('Пароль слишком простой, придумайте другой');
-  if (authMode === 'register' && d.name.length > 40) errs.name = t('Имя: слишком длинное значение');
+  else if (authMode === 'register' && trivialPw(d.password)) errs.password = t('Пароль слишком простой, придумайте другой');
+  else if (authMode === 'register' && hasIdentity(d.password, d.email, d.name)) errs.password = t('Пароль не должен содержать email или имя');
+  if (authMode === 'register') {
+    if (!d.confirm) errs.confirm = t('Повторите пароль');
+    else if (d.confirm !== d.password) errs.confirm = t('Пароли не совпадают');
+    if (d.name.length > 40) errs.name = t('Имя: слишком длинное значение');
+  }
   return errs;
 }
 
@@ -320,12 +377,19 @@ $('#pwToggle').onclick = () => {
   setPwVisible(pwInput.type === 'password');
   pwInput.focus();
 };
-pwInput.addEventListener('input', () => { renderPwMeter(); fieldError('password', ''); });
+pwInput.addEventListener('input', () => { renderPwMeter(); fieldError('password', ''); if (confirmInput.value) fieldError('confirm', ''); });
+confirmInput.addEventListener('input', () => { renderPwMeter(); fieldError('confirm', ''); });
+pwInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && authMode === 'register' && !confirmInput.value) {
+    e.preventDefault();
+    confirmInput.focus();
+  }
+});
 for (const type of ['keydown', 'keyup']) {
   pwInput.addEventListener(type, (e) => { if (e.getModifierState) $('#capsHint').hidden = !e.getModifierState('CapsLock'); });
 }
 pwInput.addEventListener('blur', () => { $('#capsHint').hidden = true; });
-for (const n of ['name', 'email']) authForm.elements[n].addEventListener('input', () => fieldError(n, ''));
+for (const n of ['name', 'email']) authForm.elements[n].addEventListener('input', () => { fieldError(n, ''); renderPwMeter(); });
 
 function setupGoogle(clientId) {
   show($('#googleBox'));
@@ -367,6 +431,7 @@ authForm.onsubmit = async (e) => {
     name: authForm.elements.name.value.replace(/\s+/g, ' ').trim(),
     email: authForm.elements.email.value.trim().toLowerCase(),
     password: pwInput.value,
+    confirm: confirmInput.value,
   };
   authForm.elements.email.value = d.email;
   const errs = validateAuth(d);
@@ -396,6 +461,7 @@ renderAuthMode();
 
 async function enterApp() {
   authError('');
+  document.activeElement?.blur?.();
   if (!authConfig) authConfig = await api.config().catch(() => null);
   if (authConfig?.idle_minutes > 0) idle.limit = authConfig.idle_minutes * 60000;
   startIdleWatch();
@@ -920,7 +986,7 @@ function showView(name) {
   if (name === 'profile') renderProfile();
   setTab(name);
   requestAnimationFrame(syncNavbar);
-  if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); }
+  if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); closeStickers(); setWalking(false); }
   if (name === 'shelf') requestAnimationFrame(fillBookcase);
   hall3d?.setActive(name === 'hall');
   scrollTo({ top: 0 });
@@ -997,7 +1063,7 @@ function closeOverlays() {
 }
 
 document.addEventListener('click', (e) => {
-  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg'].includes(e.target.id);
+  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet'].includes(e.target.id);
   if (e.target.closest('[data-close]') || backdrop) closeOverlays();
 });
 document.addEventListener('keydown', (e) => {
@@ -1005,6 +1071,9 @@ document.addEventListener('keydown', (e) => {
   if (promptClose) return promptClose();
   if (menuClose) return menuClose();
   if (!$('#dialog').hidden) return $('#dlgCancel').click();
+  if (!$('#pwSheet').hidden) return closePwSheet();
+  if (!$('#stickerTray').hidden) return closeStickers();
+  if (readerOpen) return closeReader();
   if (hallFull()) return setHallFull(false);
   if (!$('#finishDlg').hidden) return $('#finishKeep').click();
   if (!$('#editor').hidden) return backToCamera();
@@ -1846,6 +1915,8 @@ function renderProfile() {
   const idleMin = Math.round(idle.limit / 60000);
   $('#idleValue').textContent = t('{n} мин', { n: idleMin });
   $('#idleNote').textContent = t('Сессия закроется после {n} минут без активности.', { n: idleMin });
+  $('#pwRow').hidden = !me.has_password;
+  $('#sessionsValue').textContent = '';
   $('#profileNameInput').value = me.name || '';
   renderCharPicker();
   applyTheme(localStorage.getItem('theme') || 'auto');
@@ -1855,7 +1926,93 @@ function renderProfile() {
     $('#statStreak').textContent = st.streak;
     $('#statMinutes').textContent = st.minutes;
   }).catch(() => {});
+  loadSessions(seq);
 }
+
+function loadSessions(seq = profileSeq) {
+  api.sessions().then((r) => {
+    if (seq === profileSeq) $('#sessionsValue').textContent = String(r.active);
+  }).catch(() => {});
+}
+
+$('#sessionsRow').onclick = async () => {
+  const n = +$('#sessionsValue').textContent || 1;
+  const v = await choose(t('Активные сеансы'), [
+    { value: 'revoke', icon: 'logout', tone: 'red', label: t('Выйти на других устройствах'), sub: t('Этот сеанс останется'), danger: true },
+  ], t('Вход выполнен на устройствах: {n}', { n }));
+  if (v !== 'revoke') return;
+  if (n < 2) return toast(t('Других активных сеансов нет'));
+  try {
+    const r = await api.revokeSessions();
+    toast(t('Завершено сеансов: {n}', { n: r.revoked }));
+    loadSessions();
+  } catch (err) {
+    toast(err.message, { ok: false });
+  }
+};
+
+const pwForm = $('#pwForm');
+function pwError(name, msg) {
+  const el = $('#' + name + 'Err'), input = $('#' + name);
+  el.textContent = msg || '';
+  el.hidden = !msg;
+  if (msg) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+}
+function openPwSheet() {
+  pwForm.reset();
+  for (const n of ['pwCurrent', 'pwNew', 'pwNew2']) pwError(n, '');
+  paintMeter($('#pwNewMeter'), '');
+  show($('#pwSheet'));
+  setTimeout(() => $('#pwCurrent').focus(), 80);
+}
+function closePwSheet() {
+  hide($('#pwSheet'));
+  pwForm.reset();
+}
+$('#pwRow').onclick = openPwSheet;
+$('#pwClose').onclick = closePwSheet;
+$('#pwSheet').addEventListener('click', (e) => { if (e.target.id === 'pwSheet') closePwSheet(); });
+swipeToClose($('.pw-sheet'), closePwSheet);
+for (const n of ['pwCurrent', 'pwNew', 'pwNew2']) $('#' + n).addEventListener('input', () => pwError(n, ''));
+$('#pwNew').addEventListener('input', () => paintMeter($('#pwNewMeter'), $('#pwNew').value));
+pwForm.onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $('#pwSubmit');
+  if (btn.disabled) return;
+  const current = $('#pwCurrent').value, next = $('#pwNew').value, again = $('#pwNew2').value;
+  const errs = {};
+  if (!current) errs.pwCurrent = t('Введите текущий пароль');
+  if (next.length < 8) errs.pwNew = t('Пароль должен быть не короче 8 символов');
+  else if (trivialPw(next)) errs.pwNew = t('Пароль слишком простой, придумайте другой');
+  else if (hasIdentity(next, me.email, me.name || '')) errs.pwNew = t('Пароль не должен содержать email или имя');
+  else if (next === current) errs.pwNew = t('Новый пароль должен отличаться от текущего');
+  if (!errs.pwNew && again !== next) errs.pwNew2 = t('Пароли не совпадают');
+  const bad = Object.keys(errs);
+  for (const n of ['pwCurrent', 'pwNew', 'pwNew2']) pwError(n, errs[n] || '');
+  if (bad.length) return $('#' + bad[0]).focus();
+  btn.disabled = true;
+  btn.classList.add('loading');
+  try {
+    await api.changePassword({ current, new: next });
+    closePwSheet();
+    toast(t('Пароль изменён. Другие устройства вышли из аккаунта'));
+    loadSessions();
+  } catch (err) {
+    if (err.status === 400) {
+      pwError('pwCurrent', err.message);
+      $('#pwCurrent').select();
+    } else if (err.status === 422) {
+      pwError('pwNew', err.message);
+      $('#pwNew').focus();
+    } else {
+      toast(err.message, { ok: false });
+    }
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
+};
 
 function renderCharPicker() {
   $('#charPicker').innerHTML = Object.entries(CHARACTER_NAMES).map(([k, name]) =>
@@ -1947,7 +2104,7 @@ async function clearImageCache() {
 const hall = {
   ws: null, ready: false, retry: 0, timer: 0, skew: 0,
   seats: 12, durations: [15, 30, 60], rooms: [0], room: 0,
-  readers: new Map(), me: null, minutes: 30, bookId: null, finished: [],
+  readers: new Map(), walkers: new Map(), me: null, minutes: 30, bookId: null, finished: [],
 };
 
 function hallConnect() {
@@ -1985,7 +2142,9 @@ function hallDisconnect() {
   hall.ready = false;
   hall.me = null;
   hall.readers.clear();
+  hall.walkers.clear();
   hall.finished = [];
+  setWalking(false);
   ws?.close(1000);
   $$('.tab[data-tab="hall"]').forEach((t) => t.classList.remove('live'));
 }
@@ -2012,6 +2171,7 @@ function onHallMessage(m) {
       hall.durations = m.durations;
       hall.rooms = m.rooms;
       setHallMe(m.me);
+      if (walking) flushWalk(true);
       break;
     case 'room':
       hall.skew = m.now - Date.now();
@@ -2019,9 +2179,37 @@ function onHallMessage(m) {
       hall.rooms = m.rooms;
       hall.seats = m.seats;
       hall.readers = new Map(m.readers.map((r) => [r.id, r]));
+      hall.walkers = new Map((m.walkers || []).map((w) => [w.id, w]));
       if (readerOpen && !hall.readers.has(readerOpen)) closeReader();
       renderRoom();
       break;
+    case 'walk':
+      if (m.room !== hall.room) break;
+      hall.walkers.set(m.id, m);
+      hall3d?.walker(m);
+      renderRoomTabs();
+      break;
+    case 'unwalk':
+      if (m.room !== hall.room) break;
+      hall.walkers.delete(m.id);
+      hall3d?.unwalk(m.id);
+      renderRoomTabs();
+      break;
+    case 'walk_taken':
+      if (walking) {
+        setWalking(false, false);
+        toast(t('Вы гуляете с другого устройства'));
+      }
+      break;
+    case 'sticker':
+      if (m.room === hall.room && STICKERS[m.sticker]) hall3d?.sticker(m.id, stickerHTML(m.sticker, esc(t(STICKERS[m.sticker].label))));
+      break;
+    case 'strolling': {
+      const r = hall.readers.get(m.id);
+      if (r && m.room === hall.room) { r.strolling = m.strolling; renderRoom(); }
+      if (hall.me?.id === m.id) hall.me.strolling = m.strolling;
+      break;
+    }
     case 'join':
       if (m.room !== hall.room) break;
       hall.readers.set(m.reader.id, m.reader);
@@ -2059,7 +2247,9 @@ function onHallMessage(m) {
 }
 
 function setHallMe(reader) {
+  const seated = reader && reader.id !== hall.me?.id;
   hall.me = reader;
+  if (seated && walking && !reader.strolling) setWalking(false);
   $$('.tab[data-tab="hall"]').forEach((t) => t.classList.toggle('live', !!reader));
   renderHallPanel();
   renderRoom();
@@ -2086,9 +2276,11 @@ function renderHallStatus() {
 
 function renderRoomTabs() {
   const total = hall.rooms.reduce((a, n) => a + n, 0);
-  $('#hallSub').textContent = total
+  const strolling = hall.walkers.size + (walking ? 1 : 0);
+  $('#hallSub').textContent = (total
     ? t('Сейчас в зале: {n} {readers}', { n: total, readers: plural(total, 'читатель', 'читателя', 'читателей') })
-    : t('Пока никого. Займите первое кресло');
+    : t('Пока никого. Займите первое кресло'))
+    + (strolling ? ' · ' + t('гуляют: {n}', { n: strolling }) : '');
   const tabs = $('#roomTabs');
   tabs.hidden = hall.rooms.length < 2;
   tabs.innerHTML = hall.rooms.map((n, i) =>
@@ -2110,7 +2302,7 @@ function ensureHall3D() {
   if (!window.WebGLRenderingContext) return hallFallback();
   hall3dLoading = true;
   import('/hall3d.js').then((m) => {
-    hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader });
+    hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader, onMove: queueWalk });
     if (!hall3d) return hallFallback();
     $('#hall3d').hidden = false;
     $('.room').classList.replace('is-loading', 'is-3d');
@@ -2118,7 +2310,141 @@ function ensureHall3D() {
     renderRoom();
   }).catch(hallFallback).finally(() => { hall3dLoading = false; });
 }
-$('#hallReset').onclick = () => hall3d?.reset();
+$('#hallReset').onclick = () => { haptic(); hall3d?.reset(); };
+
+let walking = false, walkPos = null, walkSentAt = 0, walkTimer = 0;
+const WALK_EVERY = 120;
+const touchUI = matchMedia('(pointer: coarse)').matches;
+
+function renderWalkUI() {
+  const b = $('#hallWalk');
+  b.setAttribute('aria-pressed', String(walking));
+  b.classList.toggle('on', walking);
+  if (walking) $('#hall3d').classList.remove('touched');
+  const label = t(walking ? 'Закончить прогулку' : 'Прогуляться по залу');
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  $('.h3-hint').textContent = t(walking
+    ? (touchUI ? 'Джойстик — идти · нажмите на пол · погладьте кота' : 'WASD или стрелки — идти, Shift — бегом · нажмите на пол')
+    : 'Потяните, чтобы осмотреться · нажмите на читателя');
+}
+
+function setWalking(on, notify = true) {
+  if (on === walking) return;
+  if (on && hall.me && hall.me.room !== hall.room) return toast(t('Вернитесь в свой зал, чтобы размяться'), { ok: false });
+  if (on && !hall3d) return;
+  walking = on;
+  clearTimeout(walkTimer);
+  walkTimer = 0;
+  if (on) {
+    hall3d.walk({ character: charOf(me.character), name: me.name || t('Читатель'), fromSeat: !!hall.me });
+  } else {
+    hall3d?.walk(null);
+    walkPos = null;
+    if (notify && hall.ws?.readyState === WebSocket.OPEN) hall.ws.send(JSON.stringify({ type: 'stop' }));
+  }
+  renderWalkUI();
+  renderRoom();
+  if (hall.me) renderHallPanel();
+}
+
+function queueWalk(p) {
+  if (!walking) return;
+  walkPos = p;
+  if (walkTimer) return;
+  const wait = WALK_EVERY - (Date.now() - walkSentAt);
+  if (wait <= 0) flushWalk();
+  else walkTimer = setTimeout(flushWalk, wait);
+}
+
+function flushWalk(force = false) {
+  walkTimer = 0;
+  if (!walking || !walkPos || hall.ws?.readyState !== WebSocket.OPEN) return;
+  const r = (v, k) => Math.round(v * k) / k;
+  const x = clamp(r(walkPos.x, 100), -14.6, 14.6), z = clamp(r(walkPos.z, 100), -6.4, 18.4);
+  const yaw = r(Math.atan2(Math.sin(walkPos.yaw), Math.cos(walkPos.yaw)), 1000);
+  hall.ws.send(JSON.stringify({ type: 'walk', x, z, yaw }));
+  walkSentAt = Date.now();
+  if (force) walkPos = { x, z, yaw };
+}
+
+$('#hallWalk').onclick = () => { haptic(); setWalking(!walking); };
+
+let stickerAt = 0;
+const STICKER_COOLDOWN = 2000;
+function renderStickers() {
+  $('#stickerTray').innerHTML = `<div class="tray-head"><b>${esc(t('Стикеры'))}</b><small>${esc(t(walking || hall.me ? 'Все в зале увидят его над вашим персонажем' : 'Сядьте читать или прогуляйтесь, чтобы отправлять стикеры'))}</small></div>`
+    + `<div class="tray-grid">${Object.keys(STICKERS).map((k, i) => `<button type="button" class="tray-item" style="--i:${i}" data-sticker="${k}" ${walking || hall.me ? '' : 'disabled'}>${stickerHTML(k, esc(t(STICKERS[k].label)))}</button>`).join('')}</div>`;
+}
+function openStickers() {
+  renderStickers();
+  show($('#stickerTray'));
+  $('#hallSticker').setAttribute('aria-expanded', 'true');
+}
+function closeStickers() {
+  hide($('#stickerTray'));
+  $('#hallSticker').setAttribute('aria-expanded', 'false');
+}
+$('#hallSticker').onclick = () => { haptic(); $('#stickerTray').hidden ? openStickers() : closeStickers(); };
+document.addEventListener('pointerdown', (e) => {
+  if ($('#stickerTray').hidden || e.target.closest('#stickerTray, #hallSticker')) return;
+  closeStickers();
+}, { capture: true });
+$('#stickerTray').onclick = (e) => {
+  const b = e.target.closest('[data-sticker]');
+  if (!b || b.disabled) return;
+  const key = b.dataset.sticker;
+  if (Date.now() - stickerAt < STICKER_COOLDOWN) return;
+  if (!walking && !hall.me) return;
+  if (walking) flushWalk(true);
+  if (!hallSend({ type: 'sticker', sticker: key })) return;
+  stickerAt = Date.now();
+  haptic();
+  const html = stickerHTML(key, esc(t(STICKERS[key].label)));
+  launchSticker(b, html, STICKERS[key].tone);
+  closeStickers();
+  setTimeout(() => hall3d?.sticker('me', html), reduceMotion.matches ? 0 : 520);
+};
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function launchSticker(from, html, tone) {
+  if (reduceMotion.matches || !from.animate) return;
+  const stage = $('#hall3d');
+  const box = stage.getBoundingClientRect();
+  const src = from.getBoundingClientRect();
+  const fx = document.createElement('div');
+  fx.className = 'stk-launch';
+  fx.innerHTML = html;
+  stage.append(fx);
+  const sx = src.left - box.left + src.width / 2, sy = src.top - box.top + src.height / 2;
+  const cx = box.width / 2, cy = box.height * 0.42;
+  fx.style.left = `${cx}px`;
+  fx.style.top = `${cy}px`;
+  const dx = sx - cx, dy = sy - cy;
+  const fly = fx.animate([
+    { transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(1.2)`, opacity: 0.9 },
+    { transform: 'translate(-50%, -50%) scale(1.9) rotate(-6deg)', opacity: 1, offset: 0.35 },
+    { transform: 'translate(-50%, -50%) scale(1.55) rotate(4deg)', offset: 0.5 },
+    { transform: 'translate(-50%, -50%) scale(1.7) rotate(-2deg)', offset: 0.62 },
+    { transform: 'translate(-50%, -50%) translateY(-30px) scale(.4)', opacity: 0 },
+  ], { duration: 900, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  fly.onfinish = () => fx.remove();
+  const colors = [tone, '#ffd23f', '#ff6b8b', '#5e5ce6', '#22a55b'];
+  for (let i = 0; i < 12; i++) {
+    const dot = document.createElement('i');
+    dot.className = 'stk-spark';
+    dot.style.left = `${cx}px`;
+    dot.style.top = `${cy}px`;
+    dot.style.background = colors[i % colors.length];
+    stage.append(dot);
+    const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4, r = 70 + Math.random() * 50;
+    dot.animate([
+      { transform: 'translate(-50%, -50%) scale(.4)', opacity: 0 },
+      { transform: 'translate(-50%, -50%) scale(1)', opacity: 1, offset: 0.15 },
+      { transform: `translate(-50%, -50%) translate(${Math.cos(a) * r}px, ${Math.sin(a) * r}px) rotate(${Math.round(Math.random() * 360)}deg) scale(.6)`, opacity: 0 },
+    ], { duration: 760, delay: 220, easing: 'cubic-bezier(.15,.7,.3,1)', fill: 'backwards' }).onfinish = () => dot.remove();
+  }
+}
 
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 const hallFull = () => $('.room').classList.contains('is-full');
@@ -2148,8 +2474,12 @@ function renderRoom() {
   if (hall3d) {
     const list = [...hall.readers.values()]
       .filter((r) => r.seat >= 0 && r.seat < hall.seats)
-      .map((r) => ({ ...r, mine: hall.me?.id === r.id }));
+      .map((r) => {
+        const mine = hall.me?.id === r.id;
+        return { ...r, mine, strolling: !!r.strolling || (mine && walking) };
+      });
     hall3d.sync(list, hall.room);
+    hall3d.walkers([...hall.walkers.values()]);
   }
   renderRoomTabs();
   tickHall();
@@ -2174,7 +2504,9 @@ function renderHallPanel() {
           <span id="myCheers" class="my-cheers">${r.cheers ? esc(t('Поддержали: {n}', { n: r.cheers })) : ''}</span>
         </div>
       </div>
+      ${walking ? `<p class="my-stroll">${icon('walk')}${esc(t('Вы разминаетесь — кресло и таймер ждут вас'))}</p><button id="backSeat" class="btn primary">${t('Вернуться в кресло')}</button>` : ''}
       <button id="standBtn" class="btn danger-ghost">${t('Встать из кресла')}</button>`;
+    if (walking) $('#backSeat').onclick = () => { haptic(); setWalking(false); };
     $('#standBtn').onclick = async () => {
       if (await ask(t('Встать из кресла?'), t('Сессия закончится раньше времени и не будет засчитана.'), t('Встать'))) hallSend({ type: 'leave' });
     };
@@ -2229,7 +2561,7 @@ function tickHall() {
   tickReader(now);
 }
 
-const REACTIONS = { clap: '👏', fire: '🔥', book: '📚', heart: '❤️' };
+const REACTIONS = REACTION_ART;
 const REACTION_LABELS = { clap: 'Аплодисменты', fire: 'Огонь', book: 'Отличная книга', heart: 'С любовью' };
 const REACT_COOLDOWN = 1500;
 let readerOpen = null, reactedAt = 0;
@@ -2299,7 +2631,12 @@ $('#readerBody').onclick = (e) => {
   box.classList.add('cooling');
   setTimeout(() => box?.classList.remove('cooling'), REACT_COOLDOWN);
 };
-$('#readerSheet').onclick = (e) => { if (e.target.id === 'readerSheet' || e.target.closest('#readerX')) closeReader(); };
+$('#readerSheet').onclick = (e) => {
+  if (e.target.closest('#readerX')) return closeReader();
+  if (e.target.id !== 'readerSheet') return;
+  closeReader();
+  document.elementFromPoint(e.clientX, e.clientY)?.closest('.h3-tools button, .tabbar button, #roomTabs button, .top-actions button')?.click();
+};
 swipeToClose($('.reader-sheet'), closeReader);
 
 function onReaction(m) {
@@ -2309,7 +2646,7 @@ function onReaction(m) {
   if (hall.me?.id === m.id) {
     hall.me.cheers = m.cheers;
     const mine = $('#myCheers');
-    if (mine) mine.textContent = `${REACTIONS[m.emoji] || ''} ${t('Поддержали: {n}', { n: m.cheers })}`;
+    if (mine) mine.textContent = t('Поддержали: {n}', { n: m.cheers });
   }
   hall3d?.react(m.id, REACTIONS[m.emoji] || '');
   if (readerOpen === m.id && r) $('#readerCheers').textContent = cheersText(r, hall.me?.id === m.id);

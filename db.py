@@ -275,6 +275,17 @@ def delete_session(token_hash: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
 
+def count_sessions(user_id: str, now: str, idle_cutoff: str) -> int:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ? AND last_seen_at > ?",
+            (user_id, now, idle_cutoff),
+        ).fetchone()[0]
+
+def delete_other_sessions(user_id: str, keep_hash: str) -> int:
+    with connect() as conn:
+        return conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, keep_hash)).rowcount
+
 def _with_images(conn, books: list[dict]) -> list[dict]:
     by_id = {b["id"]: {**b, "images": {}} for b in books}
     if by_id:

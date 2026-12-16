@@ -16,6 +16,7 @@ NoteKind = Literal["note", "quote"]
 Character = Literal["flame", "owl", "cat", "fox", "leopard", "leaf"]
 DailyGoal = Literal[10, 15, 20, 30, 45, 60]
 Reaction = Literal["clap", "fire", "book", "heart"]
+Sticker = Literal["hello", "reading", "great", "quiet", "thanks", "tea", "wow", "bye", "done"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
 
@@ -51,16 +52,42 @@ COMMON_PASSWORDS = frozenset({
     "1q2w3e4r5t", "asdfghjk", "zxcvbnm1", "iloveyou", "sunshine", "princess", "football", "baseball",
     "abc12345", "aa123456", "admin123", "welcome1", "letmein1", "11223344", "12341234", "qazwsxedc",
     "йцукенгш", "пароль123", "qwerty12", "123qweasd", "q1w2e3r4", "1qaz2wsx", "superman", "starwars",
+    "qwerty", "pass", "admin", "welcome", "letmein", "monkey", "dragon", "master", "shadow", "michael",
+    "пароль", "привет", "любовь", "солнышко", "qazwsx", "zaq12wsx", "trustno1", "freedom", "whatever",
 })
+
+SEQUENCES = (
+    "01234567890", "abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjklzxcvbnm", "qazwsxedcrfvtgbyhnujmikolp",
+    "абвгдеёжзийклмнопрстуфхцчшщъыьэюя", "йцукенгшщзхъфывапролджэячсмитьбю",
+)
+
+TRAILER_RE = re.compile(r"[\W\d_]+$")
+
+def _weak(text: str) -> bool:
+    if text in COMMON_PASSWORDS or len(set(text)) < 4:
+        return True
+    if any(text in seq or text in seq[::-1] for seq in SEQUENCES):
+        return True
+    return any(len(text) % k == 0 and text == text[:k] * (len(text) // k) for k in range(1, len(text) // 2 + 1))
+
+def trivial_password(value: str) -> bool:
+    low = value.lower()
+    core = TRAILER_RE.sub("", low)
+    return _weak(low) or (len(core) >= 4 and _weak(core) and len(low) - len(core) <= 6)
 
 def password(value: str) -> str:
     if len(value) < 8:
         raise ValueError("не короче 8 символов")
     if not value.strip():
         raise ValueError("не может состоять из пробелов")
-    if value.lower() in COMMON_PASSWORDS or len(set(value)) < 4:
+    if trivial_password(value):
         raise ValueError("слишком простой, придумайте другой")
     return value
+
+def contains_identity(password: str, email: str, name: str = "") -> bool:
+    low = password.lower()
+    parts = [email.split("@")[0], *name.lower().split()]
+    return any(len(p) >= 4 and p in low for p in parts)
 
 Id = Annotated[str, StringConstraints(pattern=UUID_PATTERN)]
 PathId = Annotated[str, Path(pattern=UUID_PATTERN)]
@@ -112,10 +139,19 @@ class Registration(Strict):
     name: Name40 = ""
 
     @model_validator(mode="after")
-    def password_not_email(self):
-        local = self.email.split("@")[0]
-        if len(local) >= 4 and local in self.password.lower():
-            raise ValueError("Пароль не должен содержать email")
+    def password_not_identity(self):
+        if contains_identity(self.password, self.email, self.name):
+            raise ValueError("Пароль не должен содержать email или имя")
+        return self
+
+class PasswordChange(Strict):
+    current: Annotated[str, Field(min_length=1, max_length=200)]
+    new: Password
+
+    @model_validator(mode="after")
+    def differs(self):
+        if self.current == self.new:
+            raise ValueError("Новый пароль должен отличаться от текущего")
         return self
 
 class GoogleCredential(Strict):
@@ -147,4 +183,23 @@ class ReactMessage(Strict):
     to: Id
     emoji: Reaction
 
-HallMessage = TypeAdapter(Annotated[ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage, Field(discriminator="type")])
+HALL_X = 14.6
+HALL_Z = (-6.4, 18.4)
+
+class WalkMessage(Strict):
+    type: Literal["walk"]
+    x: Annotated[float, Field(strict=True, ge=-HALL_X, le=HALL_X, allow_inf_nan=False)]
+    z: Annotated[float, Field(strict=True, ge=HALL_Z[0], le=HALL_Z[1], allow_inf_nan=False)]
+    yaw: Annotated[float, Field(strict=True, ge=-7, le=7, allow_inf_nan=False)]
+
+class StopMessage(Strict):
+    type: Literal["stop"]
+
+class StickerMessage(Strict):
+    type: Literal["sticker"]
+    sticker: Sticker
+
+HallMessage = TypeAdapter(Annotated[
+    ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage | WalkMessage | StopMessage | StickerMessage,
+    Field(discriminator="type"),
+])

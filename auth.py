@@ -14,7 +14,7 @@ from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 
 import db
 from ratelimit import RateLimiter
-from schemas import Credentials, GoogleCredential, ProfilePatch, Registration
+from schemas import Credentials, GoogleCredential, PasswordChange, ProfilePatch, Registration, contains_identity
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
@@ -30,6 +30,7 @@ router = APIRouter(prefix="/auth")
 email_fails = RateLimiter(limit=8, window=15 * 60)
 ip_fails = RateLimiter(limit=30, window=15 * 60)
 ip_signups = RateLimiter(limit=10, window=60 * 60)
+password_fails = RateLimiter(limit=5, window=15 * 60)
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -103,7 +104,11 @@ def _start_session(request: Request, response: Response, user_id: str) -> None:
     )
 
 def _public(user: dict) -> dict:
-    return {**{k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")}, "daily_goal": user.get("daily_goal") or 20}
+    return {
+        **{k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")},
+        "daily_goal": user.get("daily_goal") or 20,
+        "has_password": bool(user.get("password_hash")),
+    }
 
 def _new_user(email: str, name: str, **extra) -> dict:
     user = {"id": str(uuid.uuid4()), "email": email, "name": name, "created_at": _iso(_now()), **extra}
@@ -221,3 +226,36 @@ def update_me(patch: ProfilePatch, token: str | None = Cookie(None, alias=COOKIE
         raise HTTPException(422, "Нечего обновлять")
     db.update_user(user_id, fields)
     return _public(db.get_user(user_id))
+
+@router.post("/password", status_code=204)
+def change_password(data: PasswordChange, token: str | None = Cookie(None, alias=COOKIE)):
+    user_id = current_user_id(token)
+    user = db.get_user(user_id)
+    if not user:
+        raise HTTPException(401, "Нужно войти")
+    stored = user.get("password_hash")
+    if not stored:
+        raise HTTPException(409, "У аккаунта нет пароля: вход выполняется через Google")
+    retry = password_fails.retry_after(user_id)
+    if retry:
+        raise _too_many(retry)
+    if not verify_password(data.current, stored):
+        password_fails.hit(user_id)
+        raise HTTPException(400, "Текущий пароль указан неверно")
+    if contains_identity(data.new, user["email"], user.get("name") or ""):
+        raise HTTPException(422, "Пароль не должен содержать email или имя")
+    password_fails.reset(user_id)
+    db.set_password_hash(user_id, hash_password(data.new))
+    db.delete_other_sessions(user_id, token_hash(token))
+
+@router.get("/sessions")
+def sessions(token: str | None = Cookie(None, alias=COOKIE)):
+    user_id = current_user_id(token)
+    now = _now()
+    return {"active": db.count_sessions(user_id, _iso(now), _iso(now - SESSION_IDLE))}
+
+@router.post("/sessions/revoke")
+def revoke_sessions(token: str | None = Cookie(None, alias=COOKIE)):
+    user_id = current_user_id(token)
+    return {"revoked": db.delete_other_sessions(user_id, token_hash(token))}
+

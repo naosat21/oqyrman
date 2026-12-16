@@ -55,6 +55,10 @@
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 3 8 7 9.5 4-1.5 7-5.2 7-9.5V6z"/><path d="m9 12 2 2 4-4"/></symbol>
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-walk" viewBox="0 0 24 24"><path d="M7.5 3.5c1.7 0 2.6 1.7 2.4 4-.2 2.4-.8 4.4-2.5 4.4S5 10.2 5 7.8c0-2.5.8-4.3 2.5-4.3zM6.2 14.4l3.5-.6.5 2.8a1.8 1.8 0 0 1-3.5.6zM16.5 7.5c1.7 0 2.5 1.8 2.5 4.3 0 2.4-.7 4.1-2.4 4.1s-2.3-2-2.5-4.4c-.2-2.3.7-4 2.4-4zM14 18.6l3.5.6-.5 2.8a1.8 1.8 0 0 1-3.5-.6z"/></symbol>
+      <symbol id="i-sticker" viewBox="0 0 24 24"><path d="M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5"/><path d="M20.5 12.5c-4.6 0-9-3.8-9-9"/><path d="M8.5 13.5q3.5 3 7 0"/><path d="M9 9.5h.01M14.5 9.5h.01"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.2"/><path d="M11 12l8.5-8.5M16.5 6.5l2.5 2.5M14.5 8.5l2 2"/></symbol>
+      <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="10" rx="1.8"/><path d="M1.5 18.5h16"/><rect x="17.5" y="9" width="5" height="11" rx="1.4"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
     </defs>
   </svg>
@@ -106,7 +110,14 @@
               <label for="authPassword">Пароль</label>
               <div class="pw-wrap">
                 <input id="authPassword" name="password" type="password" autocomplete="current-password" maxlength="200" enterkeyhint="go" required aria-describedby="pwHint capsHint passwordErr">
-                <button id="pwToggle" type="button" class="pw-toggle" aria-label="Показать пароль" aria-pressed="false" aria-controls="authPassword"><svg class="ic"><use href="#i-eye"/></svg></button>
+                <button id="pwToggle" type="button" class="pw-toggle" aria-label="Показать пароль" aria-pressed="false" aria-controls="authPassword authConfirm"><svg class="ic"><use href="#i-eye"/></svg></button>
+              </div>
+            </div>
+            <div class="field cell-field" id="confirmField" hidden>
+              <label for="authConfirm">Повтор пароля</label>
+              <div class="pw-wrap">
+                <input id="authConfirm" name="confirm" type="password" autocomplete="new-password" maxlength="200" enterkeyhint="go" aria-describedby="confirmErr">
+                <span id="confirmMark" class="pw-match" hidden aria-hidden="true"><svg class="ic"><use href="#i-check"/></svg></span>
               </div>
             </div>
           </div>
@@ -117,6 +128,14 @@
             <small id="pwHint" class="field-hint" hidden>Минимум 8 символов. Надёжнее всего — фраза из нескольких слов.</small>
             <small id="capsHint" class="field-warn" hidden>Включён Caps Lock</small>
             <small id="passwordErr" class="field-error" role="alert" hidden></small>
+            <ul id="pwRules" class="pw-rules" hidden aria-live="polite">
+              <li data-rule="length">Не короче 8 символов</li>
+              <li data-rule="simple">Не простой: не «12345678», не «qwerty» и не повтор</li>
+              <li data-rule="identity">Без email и имени</li>
+              <li data-rule="match">Пароли совпадают</li>
+            </ul>
+            <small id="confirmErr" class="field-error" role="alert" hidden></small>
+            <p id="pwSafe" class="form-safe" hidden><svg class="ic"><use href="#i-shield"/></svg><span>Пароль хранится только в виде стойкого хэша scrypt с солью — его не видит никто, даже мы</span></p>
           </div>
           <button class="btn primary big" type="submit" id="authSubmit"><span id="authSubmitText">Войти</span></button>
         </form>
@@ -178,7 +197,10 @@
           <div class="h3-tools">
             <button id="hallFull" class="icon-btn glass" aria-label="На весь экран" title="На весь экран"><svg class="ic"><use href="#i-expand"/></svg></button>
             <button id="hallReset" class="icon-btn glass" aria-label="Весь зал" title="Весь зал"><svg class="ic"><use href="#i-hall"/></svg></button>
+            <button id="hallWalk" class="icon-btn glass" aria-pressed="false" aria-label="Прогуляться по залу" title="Прогуляться по залу"><svg class="ic"><use href="#i-walk"/></svg></button>
+            <button id="hallSticker" class="icon-btn glass" aria-expanded="false" aria-controls="stickerTray" aria-label="Стикеры" title="Стикеры"><svg class="ic"><use href="#i-sticker"/></svg></button>
           </div>
+          <div id="stickerTray" class="sticker-tray" role="dialog" aria-label="Стикеры" hidden></div>
         </div>
         <p class="hall-fallback">3D-зал не поддерживается на этом устройстве. Попробуйте другой браузер.</p>
       </div>
@@ -253,6 +275,17 @@
             <span class="cell-label">Автовыход</span>
             <span id="idleValue" class="cell-value"></span>
           </div>
+          <button id="pwRow" type="button" class="cell" hidden>
+            <span class="tile orange"><svg class="ic"><use href="#i-key"/></svg></span>
+            <span class="cell-label">Сменить пароль</span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+          <button id="sessionsRow" type="button" class="cell">
+            <span class="tile violet"><svg class="ic"><use href="#i-devices"/></svg></span>
+            <span class="cell-label">Активные сеансы</span>
+            <span id="sessionsValue" class="cell-value"></span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
         </section>
         <p id="idleNote" class="group-foot"></p>
       </div>
@@ -426,6 +459,38 @@
     </div>
   </div>
 
+  <div id="pwSheet" class="overlay" hidden>
+    <form id="pwForm" class="sheet pw-sheet" role="dialog" aria-modal="true" aria-labelledby="pwTitle" novalidate>
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="pwTitle">Смена пароля</h2>
+        <button id="pwClose" type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="group">
+        <div class="field cell-field">
+          <label for="pwCurrent">Текущий пароль</label>
+          <input id="pwCurrent" name="current" type="password" autocomplete="current-password" maxlength="200" required aria-describedby="pwCurrentErr">
+        </div>
+        <div class="field cell-field">
+          <label for="pwNew">Новый пароль</label>
+          <input id="pwNew" name="new" type="password" autocomplete="new-password" maxlength="200" required aria-describedby="pwNewErr">
+        </div>
+        <div class="field cell-field">
+          <label for="pwNew2">Повтор пароля</label>
+          <input id="pwNew2" name="new2" type="password" autocomplete="new-password" maxlength="200" required aria-describedby="pwNew2Err">
+        </div>
+      </div>
+      <div class="form-notes">
+        <small id="pwCurrentErr" class="field-error" role="alert" hidden></small>
+        <div id="pwNewMeter" class="pw-meter" hidden aria-live="polite"><i></i><span></span></div>
+        <small id="pwNewErr" class="field-error" role="alert" hidden></small>
+        <small id="pwNew2Err" class="field-error" role="alert" hidden></small>
+        <p class="form-safe"><svg class="ic"><use href="#i-shield"/></svg><span>После смены пароля все остальные устройства выйдут из аккаунта</span></p>
+      </div>
+      <button id="pwSubmit" class="btn primary big" type="submit">Сохранить пароль</button>
+    </form>
+  </div>
+
   <div id="promptDlg" class="overlay center" hidden>
     <form id="promptForm" class="dialog prompt" role="dialog" aria-modal="true" aria-labelledby="promptTitle" novalidate>
       <div class="dialog-icon soft"><svg class="ic"><use href="#i-shelf"/></svg></div>
@@ -468,6 +533,7 @@
 
   <script src="/i18n.js"></script>
   <script src="/imaging.js"></script>
+  <script src="/stickers.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
