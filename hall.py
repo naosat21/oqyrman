@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 import auth
 import db
-from schemas import DURATIONS, AckMessage, HallMessage, LeaveMessage, SitMessage, ViewMessage
+from schemas import DURATIONS, AckMessage, HallMessage, LeaveMessage, ReactMessage, SitMessage, ViewMessage
 
 SEATS = 12
 MAX_MESSAGE = 2048
@@ -22,6 +22,8 @@ MAX_CONNECTIONS = 5
 RATE_CAPACITY = 20
 RATE_PER_SECOND = 2.0
 QUEUE_SIZE = 64
+REACT_INTERVAL = 1.5
+WEEK_DAYS = 7
 UNTITLED = "Книга без названия"
 ANONYMOUS = "Читатель"
 
@@ -68,12 +70,14 @@ class Reader:
     character: str
     book_id: str | None
     book_title: str
+    book_author: str
     minutes: int
     started_at: float
     ends_at: float
     tz_offset: int
     room: int = 0
     seat: int = 0
+    cheers: int = 0
 
     def public(self, online: bool) -> dict:
         return {
@@ -81,12 +85,14 @@ class Reader:
             "name": self.name,
             "character": self.character,
             "book": self.book_title,
+            "author": self.book_author,
             "minutes": self.minutes,
             "started_at": ms(self.started_at),
             "ends_at": ms(self.ends_at),
             "room": self.room,
             "seat": self.seat,
             "online": online,
+            "cheers": self.cheers,
         }
 
     def private(self) -> dict:
@@ -159,6 +165,7 @@ class Hall:
         self.viewers: dict[int, set[Client]] = defaultdict(set)
         self.user_clients: dict[str, set[Client]] = defaultdict(set)
         self.deadlines: list[tuple[float, str]] = []
+        self.reacted: dict[str, float] = {}
         self.wake = asyncio.Event()
         self.timer: asyncio.Task | None = None
 
@@ -176,6 +183,7 @@ class Hall:
                 character=row["user_character"],
                 book_id=row["book_id"],
                 book_title=row["book_title"],
+                book_author=row["book_author"],
                 minutes=row["minutes"],
                 started_at=epoch(row["started_at"]),
                 ends_at=ends_at,
@@ -270,8 +278,9 @@ class Hall:
         self._to_user(reader.user_id, {"type": "me", "reader": None})
         self._to_all({"type": "rooms", "rooms": self._occupancy()})
 
-    def _finished_payload(self, row: dict, user_id: str, tz_offset: int) -> dict:
+    def _finished_payload(self, row: dict, user_id: str, tz_offset: int, cheers: int = 0) -> dict:
         return {
+            "cheers": cheers,
             "type": "finished",
             "session_id": row["id"],
             "book_id": row["book_id"],
@@ -288,7 +297,7 @@ class Hall:
             "book_id": reader.book_id,
             "book_title": reader.book_title,
             "minutes": reader.minutes,
-        }, reader.user_id, reader.tz_offset))
+        }, reader.user_id, reader.tz_offset, reader.cheers))
 
     async def _run_timer(self) -> None:
         while True:
@@ -338,12 +347,13 @@ class Hall:
                 clients.discard(client)
                 if not clients:
                     del self.user_clients[client.user_id]
+                    self.reacted.pop(client.user_id, None)
                     mine = self.by_user.get(client.user_id)
                     if mine:
                         self._to_room(mine.room, {"type": "presence", "room": mine.room, "id": mine.session_id, "online": False})
         await client.shutdown()
 
-    async def handle(self, client: Client, message: ViewMessage | SitMessage | LeaveMessage | AckMessage) -> None:
+    async def handle(self, client: Client, message: ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage) -> None:
         async with self.lock:
             match message:
                 case ViewMessage(room=room):
@@ -359,6 +369,19 @@ class Hall:
                         self._release(reader, "left")
                 case AckMessage(session_id=session_id):
                     db.mark_seen(client.user_id, session_id)
+                case ReactMessage(to=to, emoji=emoji):
+                    self._react(client, to, emoji)
+
+    def _react(self, client: Client, to: str, emoji: str) -> None:
+        target = self.sessions.get(to)
+        if not target or target.room != client.room or target.user_id == client.user_id:
+            return self._error(client, "Нельзя отправить реакцию")
+        now = time.monotonic()
+        if now - self.reacted.get(client.user_id, 0.0) < REACT_INTERVAL:
+            return
+        self.reacted[client.user_id] = now
+        target.cheers += 1
+        self._to_room(target.room, {"type": "react", "room": target.room, "id": target.session_id, "emoji": emoji, "cheers": target.cheers})
 
     def _error(self, client: Client, message: str) -> None:
         self._push(client, encode({"type": "error", "message": message}))
@@ -378,6 +401,7 @@ class Hall:
             character=user["character"],
             book_id=book_id,
             book_title=(book["title"] or UNTITLED)[:120],
+            book_author=(book["author"] or "")[:120],
             minutes=minutes,
             started_at=now,
             ends_at=now + minutes * 60,
@@ -388,6 +412,7 @@ class Hall:
             "user_id": reader.user_id,
             "book_id": reader.book_id,
             "book_title": reader.book_title,
+            "book_author": reader.book_author,
             "minutes": reader.minutes,
             "tz_offset": reader.tz_offset,
             "started_at": iso(reader.started_at),
@@ -456,5 +481,20 @@ async def hall_socket(ws: WebSocket, tz: int = Query(0, ge=-840, le=840)):
 
 @router.get("/hall/stats")
 def hall_stats(tz: int = Query(0, ge=-840, le=840), user_id: str = Depends(auth.current_user_id)):
-    totals = db.reading_totals(user_id)
-    return {**totals, "streak": reading_streak(db.completed_times(user_id), tz, time.time())}
+    now = time.time()
+    shift = timedelta(minutes=tz)
+    today = (datetime.fromtimestamp(now, timezone.utc) - shift).date()
+    first = today - timedelta(days=WEEK_DAYS - 1)
+    since = datetime.combine(first, datetime.min.time(), timezone.utc) + shift
+    per_day = defaultdict(int)
+    for finished, minutes in db.completed_since(user_id, iso(since.timestamp())):
+        per_day[(datetime.fromisoformat(finished) - shift).date()] += minutes
+    week = [{"day": (first + timedelta(days=i)).isoformat(), "minutes": per_day[first + timedelta(days=i)]} for i in range(WEEK_DAYS)]
+    user = db.get_user(user_id) or {}
+    return {
+        **db.reading_totals(user_id),
+        "streak": reading_streak(db.completed_times(user_id), tz, now),
+        "today": week[-1]["minutes"],
+        "goal": user.get("daily_goal") or 20,
+        "week": week,
+    }

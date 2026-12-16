@@ -103,7 +103,7 @@ def _start_session(request: Request, response: Response, user_id: str) -> None:
     )
 
 def _public(user: dict) -> dict:
-    return {k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")}
+    return {**{k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")}, "daily_goal": user.get("daily_goal") or 20}
 
 def _new_user(email: str, name: str, **extra) -> dict:
     user = {"id": str(uuid.uuid4()), "email": email, "name": name, "created_at": _iso(_now()), **extra}

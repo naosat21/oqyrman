@@ -263,12 +263,17 @@ function buildCharacter(kind, coverColor, scarfSeed) {
     add(hips, new THREE.TorusGeometry(0.17, 0.05, 10, 28), scarf, [0, 0.47, 0.005], 1, [Math.PI / 2 + 0.12, 0, 0]);
     add(hips, GEO.box, scarf, [0.09, 0.34, 0.19], [0.07, 0.2, 0.035], [0.25, 0, 0.12]);
   }
+  const pad = toon(sp.pad || 0xf3b2a8);
   const legs = [-1, 1].map((s) => {
     const g = new THREE.Group();
     g.position.set(s * 0.12, 0.05, 0);
     hips.add(g);
     add(g, GEO.leg, limb, [0, -0.15, 0]);
     add(g, GEO.sphere, limb, [0, -0.29, 0.04], [0.08, 0.05, 0.11]);
+    if (kind !== 'flame' && kind !== 'leaf') {
+      for (const x of [-0.035, 0, 0.035]) add(g, GEO.low, pad, [x, -0.3, 0.145], [0.019, 0.016, 0.012]);
+      add(g, GEO.low, pad, [0, -0.335, 0.05], [0.04, 0.012, 0.05]);
+    }
     return g;
   });
   const arms = [-1, 1].map((s) => {
@@ -277,8 +282,10 @@ function buildCharacter(kind, coverColor, scarfSeed) {
     hips.add(g);
     add(g, GEO.arm, kind === 'owl' ? fur : limb, [0, -0.11, 0], kind === 'owl' ? [1.3, 1.1, 0.7] : 1);
     add(g, GEO.low, fur, [0, -0.22, 0], 0.06);
+    if (kind !== 'owl') for (const x of [-0.028, 0, 0.028]) add(g, GEO.low, fur, [x, -0.265, 0.025], 0.019);
     return g;
   });
+  for (const s of [-1, 1]) add(head, GEO.low, white, [s * 0.05, -0.06, 0.248], [0.012, 0.008, 0.006]);
   const book = new THREE.Group();
   book.position.set(0, 0.36, 0.3);
   book.rotation.x = -0.95;
@@ -298,8 +305,45 @@ function buildCharacter(kind, coverColor, scarfSeed) {
   add(page, GEO.box, paper, [0.09, 0.02, 0], [0.18, 0.004, 0.25]);
   const c = { kind, root, hips, body, head, eyes, legs, arms, book, page, brows, ears: [], flames: [], sway: [], tail: null };
   decorate(c, sp, { fur, belly, limb, dark, white });
+  accessorize(c, { fur, belly, limb, dark, white });
   blob(root, 0.75, 0.6);
   return c;
+}
+
+function accessorize(c, m) {
+  const { head, hips, kind } = c;
+  const gold = toon(0xe8b84a, { emissive: 0x6a4a10, emissiveIntensity: 0.25 });
+  if (kind === 'owl') {
+    const frame = toon(0x3a2a1c);
+    const lens = new THREE.MeshBasicMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.22 });
+    for (const s of [-1, 1]) {
+      add(c.eyes, new THREE.TorusGeometry(0.066, 0.009, 8, 24), frame, [s * 0.098, -0.004, 0.06]);
+      add(c.eyes, new THREE.CircleGeometry(0.062, 20), lens, [s * 0.098, -0.004, 0.062]);
+      add(c.eyes, GEO.box, frame, [s * 0.2, 0.004, 0.0], [0.07, 0.008, 0.008], [0, s * 0.5, 0]);
+    }
+    add(c.eyes, GEO.box, frame, [0, 0.012, 0.064], [0.06, 0.008, 0.008]);
+  } else if (kind === 'cat') {
+    add(hips, GEO.low, gold, [0, 0.4, 0.215], 0.038);
+    add(hips, GEO.box, m.dark, [0, 0.39, 0.25], [0.03, 0.004, 0.004]);
+    for (const s of [-1, 1]) add(head, GEO.cone, m.fur, [s * 0.03, 0.27, 0.04], [0.03, 0.07, 0.03], [0, 0, -s * 0.4]);
+  } else if (kind === 'fox') {
+    add(hips, GEO.cone, m.belly, [0, 0.36, 0.17], [0.1, 0.14, 0.06], [Math.PI + 0.3, 0, 0]);
+    for (const s of [-1, 1]) add(head, GEO.cone, m.fur, [s * 0.04, 0.26, 0.05], [0.035, 0.08, 0.03], [0.3, 0, -s * 0.5]);
+  } else if (kind === 'leopard') {
+    add(head, GEO.low, m.dark, [0, -0.04, 0.265], [0.024, 0.016, 0.012]);
+    const band = toon(0x2f6f8f);
+    add(head, new THREE.TorusGeometry(0.255, 0.022, 8, 32, Math.PI), band, [0, 0.03, -0.01], 1, [0, 0, 0]);
+  } else if (kind === 'leaf') {
+    const leaf = toon(0x6dbb52);
+    add(c.arms[0], GEO.sphere, leaf, [-0.04, -0.12, 0.03], [0.05, 0.012, 0.03], [0, 0, 0.6]);
+    add(hips, GEO.sphere, toon(0x86cc5f), [0.12, 0.3, 0.17], [0.05, 0.012, 0.03], [0.4, 0, -0.4]);
+  } else if (kind === 'flame') {
+    add(head, GEO.low, toon(0xfff2b0, { emissive: 0xffc040, emissiveIntensity: 0.6 }), [0.12, 0.12, 0.2], 0.022);
+  } else if (kind === 'bear') {
+    const frame = toon(0x2b2118);
+    add(c.eyes, GEO.box, frame, [0, 0.012, 0.064], [0.05, 0.008, 0.008]);
+    add(hips, GEO.box, toon(0xf4ead2), [0.14, 0.33, 0.21], [0.05, 0.07, 0.01], [0, 0, -0.1]);
+  }
 }
 
 function ear(c, parent, p, rz, size, outer, inner, tip) {
@@ -616,6 +660,18 @@ class Walker {
     if (moving) this.st.phase += dt * this.speed * 6.5;
     this.root.rotation.y = this.yaw;
     this.pose(dt, t);
+    if (this.joy > 0) {
+      this.joy = Math.max(0, this.joy - dt * 1.4);
+      const k = 1 - this.joy;
+      this.root.position.y = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.22 * (1 - this.st.sit * 0.7);
+      if (this.c.arms) this.c.arms[1].rotation.z -= Math.sin(k * Math.PI * 6) * 0.5 * this.joy + this.joy * 1.6;
+    } else if (this.root.position.y) {
+      this.root.position.y = 0;
+    }
+  }
+
+  poke() {
+    this.joy = 1;
   }
 
   pose(dt, t) {
@@ -1531,7 +1587,7 @@ function buildLounge(room, refs, m) {
 
 const tr = (text, vars) => (typeof window.t === 'function' ? window.t(text, vars) : text);
 
-export function mount(container, labels) {
+export function mount(container, labels, { onSelect } = {}) {
   const canvas = document.createElement('canvas');
   let renderer;
   try {
@@ -1594,6 +1650,21 @@ export function mount(container, labels) {
     return v;
   });
   const npcs = [librarian, pet, ...visitors];
+  const SAYINGS = {
+    librarian: ['Тише, здесь читают 🤫', 'Новые книги — у окна', 'Хороший выбор!', 'Не забудьте закладку 📑'],
+    pet: ['Мур-мур 💛', 'Мяу!', 'Почешите за ушком', '…zzz'],
+    visitor: ['Какая глава! 📖', 'Ещё пять минуточек', 'Советую эту книгу', 'Уже на середине'],
+  };
+  const bubbles = new Set();
+  let flare = 0;
+  function say(actor, kind) {
+    for (const b of bubbles) if (b.actor === actor) { b.el.remove(); bubbles.delete(b); }
+    const el = document.createElement('div');
+    el.className = 'h3-bubble';
+    el.textContent = tr(pick(SAYINGS[kind]));
+    labels.append(el);
+    bubbles.add({ el, actor, until: elapsed + 2.8 });
+  }
   const actors = () => [...readers.values()];
 
   const readers = new Map();
@@ -1741,9 +1812,12 @@ export function mount(container, labels) {
     const rect = canvas.getBoundingClientRect();
     pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const list = actors();
+    const list = [...actors(), ...npcs];
     const hits = raycaster.intersectObjects(list.map((a) => a.root), true);
-    if (!hits.length) return null;
+    if (!hits.length) {
+      if (raycaster.intersectObjects(refs.fire, true).length) flare = 1;
+      return null;
+    }
     let o = hits[0].object;
     while (o && !list.some((a) => a.root === o)) o = o.parent;
     return list.find((a) => a.root === o) || null;
@@ -1786,7 +1860,20 @@ export function mount(container, labels) {
     const single = pointers.size === 1;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = 0;
-    if (single && moved < 8 && e.type === 'pointerup') setFocus(pickActor(e.clientX, e.clientY));
+    if (single && moved < 8 && e.type === 'pointerup') {
+      const actor = pickActor(e.clientX, e.clientY);
+      const id = actor && [...readers].find(([, r]) => r === actor)?.[0];
+      if (actor && !id) {
+        actor.poke();
+        say(actor, actor === librarian ? 'librarian' : actor === pet ? 'pet' : 'visitor');
+        return;
+      }
+      setFocus(actor);
+      if (id) {
+        if (id === mineId) actor.poke();
+        onSelect?.(id);
+      }
+    }
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -1835,11 +1922,12 @@ export function mount(container, labels) {
     const near = actors().some((a) => Math.hypot(a.root.position.x - DOOR.x, a.root.position.z - DOOR.z) < 1.7);
     refs.door.rotation.y = approach(refs.door.rotation.y, near ? -1.35 : 0, dt * 3);
     const flick = 0.82 + Math.sin(t * 7.3) * 0.08 + Math.sin(t * 13.7) * 0.06 + Math.sin(t * 2.1) * 0.04;
-    fireLight.intensity = (refs.fireBase ?? 26) * flick;
-    refs.fire.forEach((f, i) => { f.scale.y = f.userData.base * (0.85 + Math.sin(t * (8 + i * 2.3) + i) * 0.15); });
+    flare = Math.max(0, flare - dt * 0.6);
+    fireLight.intensity = (refs.fireBase ?? 26) * flick * (1 + flare * 1.4);
+    refs.fire.forEach((f, i) => { f.scale.y = f.userData.base * (0.85 + Math.sin(t * (8 + i * 2.3) + i) * 0.15) * (1 + flare * 0.8); });
     const em = refs.embers;
     for (let i = 0; i < em.speeds.length; i++) {
-      em.positions[i * 3 + 1] += em.speeds[i] * dt;
+      em.positions[i * 3 + 1] += em.speeds[i] * dt * (1 + flare * 3);
       em.positions[i * 3] += Math.sin(t * 2 + i) * dt * 0.08;
       if (em.positions[i * 3 + 1] > 2.1) {
         em.positions[i * 3] = rand(-0.5, 0.5);
@@ -1873,6 +1961,12 @@ export function mount(container, labels) {
       const actor = readers.get(id);
       if (actor) placeLabel(el, actor);
     }
+    for (const b of bubbles) {
+      if (t > b.until) {
+        b.el.remove();
+        bubbles.delete(b);
+      } else placeLabel(b.el, b.actor);
+    }
   }
 
   const running = () => active && visible && !document.hidden;
@@ -1905,6 +1999,16 @@ export function mount(container, labels) {
       active = on;
       if (on) resize();
       kick();
+    },
+    react(id, emoji) {
+      const label = labelFor.get(id);
+      if (!label || label.childElementCount > 12) return;
+      const el = document.createElement('i');
+      el.className = 'h3-react';
+      el.textContent = emoji;
+      el.style.setProperty('--dx', `${Math.round(Math.random() * 40 - 20)}px`);
+      el.addEventListener('animationend', () => el.remove(), { once: true });
+      label.append(el);
     },
     focusMine() {
       const r = mineId && readers.get(mineId);

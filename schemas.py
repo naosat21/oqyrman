@@ -14,6 +14,8 @@ Kind = Literal["spine", "cover", "back"]
 Facing = Literal["spine", "cover"]
 NoteKind = Literal["note", "quote"]
 Character = Literal["flame", "owl", "cat", "fox", "leopard", "leaf"]
+DailyGoal = Literal[10, 15, 20, 30, 45, 60]
+Reaction = Literal["clap", "fire", "book", "heart"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
 
@@ -122,6 +124,7 @@ class GoogleCredential(Strict):
 class ProfilePatch(Strict):
     name: Name40 | None = None
     character: Character | None = None
+    daily_goal: DailyGoal | None = None
 
 class ViewMessage(Strict):
     type: Literal["view"]
@@ -139,4 +142,9 @@ class AckMessage(Strict):
     type: Literal["ack"]
     session_id: Id
 
-HallMessage = TypeAdapter(Annotated[ViewMessage | SitMessage | LeaveMessage | AckMessage, Field(discriminator="type")])
+class ReactMessage(Strict):
+    type: Literal["react"]
+    to: Id
+    emoji: Reaction
+
+HallMessage = TypeAdapter(Annotated[ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage, Field(discriminator="type")])

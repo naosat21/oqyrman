@@ -1,4 +1,4 @@
-const CACHE = 'oqyrman-v38';
+const CACHE = 'oqyrman-v39';
 const CV_CACHE = 'opencv-4.10';
 const SHELL = ['/', '/index.html', '/theme.js', '/i18n.js', '/style.css', '/app.js', '/imaging.js', '/cv-worker.js', '/manifest.json', '/icons/icon-192.png', '/icons/favicon-48.png', '/hall3d.js', '/avatars/flame.webp', '/avatars/owl.webp', '/avatars/cat.webp', '/avatars/fox.webp', '/avatars/leopard.webp', '/avatars/leaf.webp', '/vendor/three.module.min.js'];
 

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT,
     google_sub    TEXT UNIQUE,
     character     TEXT NOT NULL DEFAULT 'flame',
+    daily_goal    INTEGER NOT NULL DEFAULT 20 CHECK (daily_goal IN (10, 15, 20, 30, 45, 60)),
     created_at    TEXT NOT NULL
 );
 
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
     user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     book_id     TEXT REFERENCES books (id) ON DELETE SET NULL,
     book_title  TEXT NOT NULL,
+    book_author TEXT NOT NULL DEFAULT '',
     minutes     INTEGER NOT NULL CHECK (minutes IN (15, 30, 60)),
     tz_offset   INTEGER NOT NULL DEFAULT 0,
     started_at  TEXT NOT NULL,
@@ -95,7 +97,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS reading_one_active ON reading_sessions (user_i
 CREATE INDEX IF NOT EXISTS reading_user_status ON reading_sessions (user_id, status, finished_at);
 """
 
-USER_UPGRADES = [("character", "TEXT NOT NULL DEFAULT 'flame'")]
+USER_UPGRADES = [
+    ("character", "TEXT NOT NULL DEFAULT 'flame'"),
+    ("daily_goal", "INTEGER NOT NULL DEFAULT 20 CHECK (daily_goal IN (10, 15, 20, 30, 45, 60))"),
+]
+READING_UPGRADES = [("book_author", "TEXT NOT NULL DEFAULT ''")]
 
 BOOK_UPGRADES = [
     ("scale", "REAL NOT NULL DEFAULT 1"),
@@ -153,6 +159,10 @@ def init_db() -> None:
         for name, ddl in USER_UPGRADES:
             if name not in user_cols:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+        reading_cols = {r["name"] for r in conn.execute("PRAGMA table_info(reading_sessions)")}
+        for name, ddl in READING_UPGRADES:
+            if name not in reading_cols:
+                conn.execute(f"ALTER TABLE reading_sessions ADD COLUMN {name} {ddl}")
         session_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
         if "last_seen_at" not in session_cols:
             conn.execute("ALTER TABLE sessions ADD COLUMN last_seen_at TEXT NOT NULL DEFAULT ''")
@@ -200,7 +210,7 @@ def create_user(user: dict) -> bool:
         return False
 
 def update_user(user_id: str, fields: dict) -> None:
-    fields = {k: v for k, v in fields.items() if k in ("name", "character")}
+    fields = {k: v for k, v in fields.items() if k in ("name", "character", "daily_goal")}
     if not fields:
         return
     with connect() as conn:
@@ -475,7 +485,7 @@ def delete_note(user_id: str, note_id: str) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM book_notes WHERE user_id = ? AND id = ?", (user_id, note_id))
 
-READING_COLS = ("id", "user_id", "book_id", "book_title", "minutes", "tz_offset", "started_at", "ends_at", "status")
+READING_COLS = ("id", "user_id", "book_id", "book_title", "book_author", "minutes", "tz_offset", "started_at", "ends_at", "status")
 
 def start_reading(row: dict) -> bool:
     try:
@@ -523,6 +533,14 @@ def completed_times(user_id: str, limit: int = 400) -> list[str]:
             (user_id, limit),
         ).fetchall()
     return [r[0] for r in rows]
+
+def completed_since(user_id: str, since: str) -> list[tuple[str, int]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT finished_at, minutes FROM reading_sessions WHERE user_id = ? AND status = 'completed' AND finished_at >= ?",
+            (user_id, since),
+        ).fetchall()
+    return [(r[0], r[1]) for r in rows]
 
 def reading_totals(user_id: str) -> dict:
     with connect() as conn:

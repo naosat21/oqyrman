@@ -122,7 +122,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
 });
 $('#themeRow').onclick = async () => {
   const pref = localStorage.getItem('theme') || 'auto';
-  const mode = await choose(t('Тема'), Object.entries(THEME_LABELS).map(([value, label]) => ({ value, label: t(label), icon: THEME_ICONS[value], on: value === pref })));
+  const mode = await choose(t('Тема'), Object.entries(THEME_LABELS).map(([value, label]) => ({ value, label: t(label), icon: THEME_ICONS[value], tone: 'indigo', on: value === pref })));
   if (mode) applyTheme(mode);
 };
 
@@ -140,7 +140,7 @@ $('#authLang').onclick = (e) => {
   if (b) setLang(b.dataset.lang);
 };
 async function pickLang() {
-  const lang = await choose(t('Язык'), Object.entries(LANGS).map(([value, label]) => ({ value, label, icon: 'globe', on: value === LANG })));
+  const lang = await choose(t('Язык'), Object.entries(LANGS).map(([value, label]) => ({ value, label, icon: 'globe', tone: 'sky', on: value === LANG })));
   if (lang) setLang(lang);
 }
 $$('.lang-btn, #langRow').forEach((b) => { b.onclick = pickLang; });
@@ -159,6 +159,8 @@ window.addEventListener('langchange', () => {
   if (view === 'notes') renderAllNotes();
   renderHall();
   renderRoom();
+  renderToday();
+  if (readerOpen) renderReader();
 });
 renderLangSeg();
 
@@ -770,13 +772,14 @@ async function newShelf() {
 async function shelfMenu(s) {
   if (!s) return;
   const i = shelves.indexOf(s);
+  const n = shelfBooks(s.id).length;
   const act = await choose(shelfTitle(s), [
-    { value: 'add', icon: 'camera', label: t('Добавить книгу сюда') },
-    { value: 'rename', icon: 'edit', label: t('Переименовать') },
-    i > 0 && { value: 'up', icon: 'up', label: t('Поднять выше') },
-    i < shelves.length - 1 && { value: 'down', icon: 'down', label: t('Опустить ниже') },
-    shelves.length > 1 && { value: 'delete', icon: 'trash', label: t('Удалить полку'), danger: true },
-  ]);
+    { value: 'add', icon: 'camera', tone: 'teal', label: t('Добавить книгу сюда'), sub: t('Камера или галерея') },
+    { value: 'rename', icon: 'edit', tone: 'blue', label: t('Переименовать') },
+    i > 0 && { value: 'up', icon: 'up', tone: 'indigo', label: t('Поднять выше') },
+    i < shelves.length - 1 && { value: 'down', icon: 'down', tone: 'indigo', label: t('Опустить ниже') },
+    shelves.length > 1 && { value: 'delete', icon: 'trash', tone: 'red', label: t('Удалить полку'), danger: true },
+  ], t('{n} {books}', { n, books: plural(n, 'книга', 'книги', 'книг') }));
   if (act === 'add') startAdd(s.id);
   if (act === 'rename') {
     const name = await promptText(t('Название полки'), s.name, t('Сохранить'));
@@ -808,12 +811,21 @@ async function shelfMenu(s) {
   }
 }
 
-function choose(title, items) {
+function menuItemHTML(it, k) {
+  const mark = it.tone ? `<span class="tile ${it.tone}">${icon(it.icon)}</span>` : icon(it.icon);
+  const text = it.sub ? `<span><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></span>` : `<span>${esc(it.label)}</span>`;
+  return `<button class="menu-item${it.danger ? ' danger' : ''}${it.on ? ' on' : ''}" data-k="${k}">${mark}${text}${it.on ? icon('check') : ''}</button>`;
+}
+
+function choose(title, items, sub = '') {
   const menu = $('#menu');
-  $('#menuTitle').textContent = title;
-  $('#menuList').innerHTML = items.filter(Boolean).map((it, k) =>
-    `<button class="menu-item${it.danger ? ' danger' : ''}${it.on ? ' on' : ''}" data-k="${k}">${icon(it.icon)}<span>${esc(it.label)}</span>${it.on ? icon('check') : ''}</button>`).join('');
   const list = items.filter(Boolean);
+  $('#menuTitle').textContent = title;
+  $('#menuSub').textContent = sub;
+  $('#menuSub').hidden = !sub;
+  const groups = [list.map((it, k) => [it, k]).filter(([it]) => !it.danger), list.map((it, k) => [it, k]).filter(([it]) => it.danger)];
+  $('#menuList').innerHTML = groups.filter((g) => g.length)
+    .map((g) => `<div class="menu-group">${g.map(([it, k]) => menuItemHTML(it, k)).join('')}</div>`).join('');
   show(menu);
   return new Promise((resolve) => {
     const done = (v) => { hide(menu); menu.onclick = null; menuClose = null; resolve(v); };
@@ -833,6 +845,9 @@ function promptText(title, value, okLabel) {
   $('#promptOk').textContent = okLabel;
   input.value = value || '';
   input.placeholder = t('Например, «Прочитанное»');
+  const count = () => { $('#promptCount').textContent = `${input.value.length} / ${input.maxLength}`; };
+  input.oninput = count;
+  count();
   show(dlg);
   setTimeout(() => { input.focus(); input.select(); }, 60);
   return new Promise((resolve) => {
@@ -848,10 +863,23 @@ function promptText(title, value, okLabel) {
 }
 let promptClose = null;
 
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const syncKeyboard = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--kb', `${kb}px`);
+  };
+  vv.addEventListener('resize', syncKeyboard, { passive: true });
+  vv.addEventListener('scroll', syncKeyboard, { passive: true });
+}
+
 async function moveToShelf(book) {
   const act = await choose(t('Переместить на полку'), [
-    ...shelves.map((s) => ({ value: s.id, icon: 'shelf', label: shelfTitle(s), on: s.id === book.shelf_id })),
-    { value: '+', icon: 'plus', label: t('Новая полка') },
+    ...shelves.map((s) => {
+      const n = shelfBooks(s.id).length;
+      return { value: s.id, icon: 'shelf', tone: 'amber', label: shelfTitle(s), sub: t('{n} {books}', { n, books: plural(n, 'книга', 'книги', 'книг') }), on: s.id === book.shelf_id };
+    }),
+    { value: '+', icon: 'plus', tone: 'green', label: t('Новая полка') },
   ]);
   if (!act) return;
   const target = act === '+' ? await newShelf() : shelves.find((s) => s.id === act);
@@ -892,7 +920,7 @@ function showView(name) {
   if (name === 'profile') renderProfile();
   setTab(name);
   requestAnimationFrame(syncNavbar);
-  if (name === 'hall') { ensureHall3D(); renderHall(); } else setHallFull(false);
+  if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); }
   if (name === 'shelf') requestAnimationFrame(fillBookcase);
   hall3d?.setActive(name === 'hall');
   scrollTo({ top: 0 });
@@ -1771,9 +1799,22 @@ function renderAllNotes() {
     : t('Пока пусто');
   if (!notesLoaded) return;
   const list = allKind ? allNotes.filter((n) => n.kind === allKind) : allNotes;
+  const quoteList = allNotes.filter((n) => n.kind === 'quote');
+  const hero = allKind !== 'note' && quoteList.length ? quoteHero(quoteList) : '';
   $('#allNotes').innerHTML = list.length
-    ? list.map((n) => noteHTML(n, true)).join('')
-    : `<li class="notes-empty">${t(allNotes.length ? 'Здесь пока ничего нет.' : 'Здесь появятся ваши заметки и цитаты. Откройте книгу на полке и запишите первую мысль.')}</li>`;
+    ? hero + list.map((n) => noteHTML(n, true)).join('')
+    : `<li class="notes-empty"><span class="tile rose">${icon('quote')}</span><b>${esc(t(allNotes.length ? 'Здесь пока ничего нет.' : 'Пока пусто'))}</b>`
+      + `<small>${esc(t('Здесь появятся ваши заметки и цитаты. Откройте книгу на полке и запишите первую мысль.'))}</small>`
+      + `<button type="button" class="btn primary" data-go-shelf>${icon('shelf')}${esc(t('К полкам'))}</button></li>`;
+}
+
+function quoteHero(quotes) {
+  const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
+  const q = quotes[day % quotes.length];
+  const book = books.find((b) => b.id === q.book_id);
+  return `<li class="quote-hero"><span class="quote-hero-label">${icon('magic')}${esc(t('Цитата дня'))}</span>
+    <blockquote>${esc(q.text)}</blockquote>
+    ${book ? `<button type="button" class="quote-hero-book" data-book="${esc(book.id)}">${esc(book.title || t('Без названия'))}${book.author ? ' · ' + esc(book.author) : ''}${q.page ? esc(t(' · стр. {n}', { n: q.page })) : ''}</button>` : ''}</li>`;
 }
 $('#allNotesSeg').onclick = (e) => {
   const b = e.target.closest('button');
@@ -1782,6 +1823,12 @@ $('#allNotesSeg').onclick = (e) => {
   $$('#allNotesSeg button').forEach((x) => x.classList.toggle('on', x === b));
   renderAllNotes();
 };
+$('#allNotes').addEventListener('click', (e) => {
+  if (e.target.closest('[data-go-shelf]')) return showView('shelf');
+  const hero = e.target.closest('.quote-hero [data-book]');
+  const book = hero && books.find((b) => b.id === hero.dataset.book);
+  if (book) openViewer(book);
+}, true);
 $('#allNotes').onclick = (e) => onNoteClick(e, () => allNotes, (id) => {
   allNotes = allNotes.filter((n) => n.id !== id);
   renderAllNotes();
@@ -1972,6 +2019,7 @@ function onHallMessage(m) {
       hall.rooms = m.rooms;
       hall.seats = m.seats;
       hall.readers = new Map(m.readers.map((r) => [r.id, r]));
+      if (readerOpen && !hall.readers.has(readerOpen)) closeReader();
       renderRoom();
       break;
     case 'join':
@@ -1981,10 +2029,12 @@ function onHallMessage(m) {
       break;
     case 'leave':
       if (m.room === hall.room) leaveSeat(m.id);
+      if (readerOpen === m.id) closeReader();
       break;
     case 'presence': {
       const r = hall.readers.get(m.id);
       if (r && m.room === hall.room) { r.online = m.online; renderRoom(); }
+      if (readerOpen === m.id) renderReader();
       break;
     }
     case 'rooms':
@@ -1997,6 +2047,10 @@ function onHallMessage(m) {
     case 'finished':
       if (!hall.finished.some((f) => f.session_id === m.session_id)) hall.finished.push(m);
       showFinished();
+      loadHallStats();
+      break;
+    case 'react':
+      onReaction(m);
       break;
     case 'error':
       toast(translateServer(m.message), { ok: false });
@@ -2056,7 +2110,7 @@ function ensureHall3D() {
   if (!window.WebGLRenderingContext) return hallFallback();
   hall3dLoading = true;
   import('/hall3d.js').then((m) => {
-    hall3d = m.mount($('#hall3d'), $('#hallLabels'));
+    hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader });
     if (!hall3d) return hallFallback();
     $('#hall3d').hidden = false;
     $('.room').classList.replace('is-loading', 'is-3d');
@@ -2117,6 +2171,7 @@ function renderHallPanel() {
           <small>${t('Вы читаете')}</small>
           <b class="title">${esc(r.book)}</b>
           <span>${t('Зал {room} · кресло {seat} · {min} мин', { room: r.room + 1, seat: r.seat + 1, min: r.minutes })}</span>
+          <span id="myCheers" class="my-cheers">${r.cheers ? esc(t('Поддержали: {n}', { n: r.cheers })) : ''}</span>
         </div>
       </div>
       <button id="standBtn" class="btn danger-ghost">${t('Встать из кресла')}</button>`;
@@ -2171,6 +2226,152 @@ function tickHall() {
     $('#myLeft').textContent = leftText(left, true);
     $('#myRing').style.setProperty('--p', String(1 - Math.max(0, left) / (hall.me.minutes * 60000)));
   }
+  tickReader(now);
+}
+
+const REACTIONS = { clap: '👏', fire: '🔥', book: '📚', heart: '❤️' };
+const REACTION_LABELS = { clap: 'Аплодисменты', fire: 'Огонь', book: 'Отличная книга', heart: 'С любовью' };
+const REACT_COOLDOWN = 1500;
+let readerOpen = null, reactedAt = 0;
+
+function openReader(id) {
+  if (!hall.readers.has(id)) return;
+  readerOpen = id;
+  renderReader();
+  show($('#readerSheet'));
+}
+
+function closeReader() {
+  readerOpen = null;
+  hide($('#readerSheet'));
+}
+
+function cheersText(r, mine) {
+  if (r.cheers) return t('Поддержали: {n}', { n: r.cheers });
+  return t(mine ? 'Здесь появятся реакции других читателей' : 'Поддержите читателя — он увидит реакцию');
+}
+
+function renderReader() {
+  const r = readerOpen && hall.readers.get(readerOpen);
+  if (!r) return closeReader();
+  const mine = hall.me?.id === r.id;
+  $('#readerName').textContent = mine ? t('Вы') : r.name;
+  $('#readerBody').innerHTML = `
+    <div class="reader-hero">
+      <i class="av" data-char="${charOf(r.character)}">${portrait(r.character)}</i>
+      <div>
+        <span class="status${r.online ? ' on' : ''}">${esc(t(r.online ? 'Читает сейчас' : 'Дремлет'))}</span>
+        <small>${esc(t('Зал {room} · кресло {seat}', { room: r.room + 1, seat: r.seat + 1 }))}</small>
+      </div>
+    </div>
+    <div class="group">
+      <div class="cell"><span class="tile violet">${icon('shelf')}</span>
+        <span class="cell-label"><b>${esc(t(r.book))}</b><small>${esc(r.author || t('Автор не указан'))}</small></span></div>
+    </div>
+    <div class="reader-progress">
+      <div class="bar"><i id="readerBar"></i></div>
+      <div class="reader-times"><span>${esc(t('Осталось'))} <time id="readerLeft"></time></span><span>${esc(t('Сессия {n} мин', { n: r.minutes }))}</span></div>
+    </div>
+    ${mine ? '' : `<div class="reactions">${Object.entries(REACTIONS).map(([k, e]) =>
+      `<button type="button" class="react" data-emoji="${k}" aria-label="${esc(t(REACTION_LABELS[k]))}" title="${esc(t(REACTION_LABELS[k]))}">${e}</button>`).join('')}</div>`}
+    <p id="readerCheers" class="reader-cheers">${esc(cheersText(r, mine))}</p>`;
+  tickReader(nowServer());
+}
+
+function tickReader(now) {
+  const r = readerOpen && hall.readers.get(readerOpen);
+  if (!r || !$('#readerLeft')) return;
+  const left = Math.max(0, r.ends_at - now);
+  $('#readerLeft').textContent = leftText(left, true);
+  $('#readerBar').style.width = `${Math.round((1 - left / (r.minutes * 60000)) * 100)}%`;
+}
+
+$('#readerBody').onclick = (e) => {
+  const b = e.target.closest('.react');
+  if (!b || !readerOpen || Date.now() - reactedAt < REACT_COOLDOWN) return;
+  if (!hallSend({ type: 'react', to: readerOpen, emoji: b.dataset.emoji })) return;
+  reactedAt = Date.now();
+  haptic();
+  b.classList.remove('sent');
+  void b.offsetWidth;
+  b.classList.add('sent');
+  const box = $('.reactions');
+  box.classList.add('cooling');
+  setTimeout(() => box?.classList.remove('cooling'), REACT_COOLDOWN);
+};
+$('#readerSheet').onclick = (e) => { if (e.target.id === 'readerSheet' || e.target.closest('#readerX')) closeReader(); };
+swipeToClose($('.reader-sheet'), closeReader);
+
+function onReaction(m) {
+  if (m.room !== hall.room) return;
+  const r = hall.readers.get(m.id);
+  if (r) r.cheers = m.cheers;
+  if (hall.me?.id === m.id) {
+    hall.me.cheers = m.cheers;
+    const mine = $('#myCheers');
+    if (mine) mine.textContent = `${REACTIONS[m.emoji] || ''} ${t('Поддержали: {n}', { n: m.cheers })}`;
+  }
+  hall3d?.react(m.id, REACTIONS[m.emoji] || '');
+  if (readerOpen === m.id && r) $('#readerCheers').textContent = cheersText(r, hall.me?.id === m.id);
+}
+
+const GOALS = [10, 15, 20, 30, 45, 60];
+let hallStatsData = null, hallStatsSeq = 0;
+
+function loadHallStats() {
+  const seq = ++hallStatsSeq;
+  api.hallStats().then((st) => {
+    if (seq !== hallStatsSeq || !me) return;
+    hallStatsData = st;
+    renderToday();
+  }).catch(() => {});
+}
+
+const WEEKDAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+function renderToday() {
+  const st = hallStatsData, el = $('#hallToday');
+  if (!st) return;
+  el.hidden = false;
+  const p = Math.min(1, st.today / st.goal);
+  const top = Math.max(st.goal, ...st.week.map((d) => d.minutes));
+  el.innerHTML = `
+    <div class="today-head">
+      <div class="goal-ring${p >= 1 ? ' done' : ''}" role="img" aria-label="${esc(t('{a} из {b} мин', { a: st.today, b: st.goal }))}">
+        <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="track" cx="22" cy="22" r="18"/>${p > 0 ? `<circle class="fill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${(p * 100).toFixed(1)} 100"/>` : ''}</svg>
+        <b>${st.today}</b>
+      </div>
+      <div class="today-text">
+        <b>${esc(t(p >= 1 ? 'Цель на сегодня выполнена' : 'Сегодня'))}</b>
+        <span>${esc(t('{a} из {b} мин', { a: st.today, b: st.goal }))}</span>
+      </div>
+      <button id="goalBtn" type="button" class="chip">${icon('flame')}${esc(t('Цель'))}</button>
+    </div>
+    <div class="week">${st.week.map((d, i) => `
+      <div class="day${i === st.week.length - 1 ? ' now' : ''}${d.minutes >= st.goal ? ' hit' : ''}" title="${esc(t('{n} мин', { n: d.minutes }))}">
+        <div class="bar"><i data-h="${d.minutes ? Math.max(8, Math.round((d.minutes / top) * 100)) : 0}"></i></div>
+        <small>${esc(t(WEEKDAYS[new Date(d.day + 'T12:00:00').getDay()]))}</small>
+      </div>`).join('')}</div>
+    <div class="today-foot">
+      <span>${icon('flame')}${esc(t('Серия: {n} {days}', { n: st.streak, days: plural(st.streak, 'день', 'дня', 'дней') }))}</span>
+      <span>${icon('clock')}${esc(t('Всего: {n} мин', { n: st.minutes }))}</span>
+    </div>`;
+  for (const bar of $$('.week i', el)) bar.style.height = bar.dataset.h + '%';
+  $('#goalBtn').onclick = pickGoal;
+}
+
+async function pickGoal() {
+  const goal = hallStatsData?.goal || me.daily_goal || 20;
+  const v = await choose(t('Цель на день'), GOALS.map((value) => ({
+    value, icon: 'flame', tone: 'orange', label: t('{n} мин в день', { n: value }), on: value === goal,
+  })), t('Сколько минут вы хотите читать каждый день'));
+  if (!v || v === goal) return;
+  try {
+    me = await api.updateMe({ daily_goal: v });
+    if (hallStatsData) hallStatsData.goal = v;
+    renderToday();
+    haptic();
+  } catch (err) { toast(err.message, { ok: false }); }
 }
 setInterval(() => { if (view === 'hall' && !document.hidden) tickHall(); }, 1000);
 
@@ -2181,7 +2382,9 @@ function showFinished() {
   $('#finishChar').dataset.char = charOf(me.character);
   $('#finishChar').innerHTML = portrait(me.character);
   $('#finishText').textContent = t('{min} минут с книгой «{book}». Персонаж встал из кресла.', { min: f.minutes, book: t(f.book) });
-  $('#finishStreak').innerHTML = icon('flame') + t('Серия: {n} {days}', { n: f.streak, days: plural(f.streak, 'день', 'дня', 'дней') });
+  $('#finishStreak').innerHTML = icon('flame') + esc(t('Серия: {n} {days}', { n: f.streak, days: plural(f.streak, 'день', 'дня', 'дней') }));
+  $('#finishCheers').hidden = !f.cheers;
+  $('#finishCheers').textContent = f.cheers ? t('Вас поддержали {n} {times} 👏', { n: f.cheers, times: plural(f.cheers, 'раз', 'раза', 'раз') }) : '';
   show($('#finishDlg'));
   haptic();
 }

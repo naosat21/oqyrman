@@ -183,6 +183,7 @@
         <p class="hall-fallback">3D-зал не поддерживается на этом устройстве. Попробуйте другой браузер.</p>
       </div>
       <div id="hallPanel" class="hall-panel"></div>
+      <section id="hallToday" class="hall-today" aria-live="polite" hidden></section>
     </section>
 
     <section id="notesView" class="page" hidden>
@@ -407,10 +408,21 @@
     <div class="sheet menu-sheet" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
       <div class="grabber"></div>
       <div class="sheet-head">
-        <h2 id="menuTitle"></h2>
+        <div class="sheet-title"><h2 id="menuTitle"></h2><p id="menuSub" class="sub" hidden></p></div>
         <button id="menuX" type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
       <div id="menuList" class="menu-list"></div>
+    </div>
+  </div>
+
+  <div id="readerSheet" class="overlay" hidden>
+    <div class="sheet reader-sheet" role="dialog" aria-modal="true" aria-labelledby="readerName">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="readerName"></h2>
+        <button id="readerX" type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="readerBody" class="reader-body"></div>
     </div>
   </div>
 
@@ -418,7 +430,8 @@
     <form id="promptForm" class="dialog prompt" role="dialog" aria-modal="true" aria-labelledby="promptTitle" novalidate>
       <div class="dialog-icon soft"><svg class="ic"><use href="#i-shelf"/></svg></div>
       <h3 id="promptTitle"></h3>
-      <input id="promptInput" class="prompt-input" maxlength="40" autocomplete="off" enterkeyhint="done">
+      <input id="promptInput" class="prompt-input" maxlength="40" autocomplete="off" enterkeyhint="done" aria-describedby="promptCount">
+      <small id="promptCount" class="prompt-count"></small>
       <div class="row">
         <button id="promptCancel" type="button" class="btn">Отмена</button>
         <button id="promptOk" type="submit" class="btn primary"></button>
@@ -444,6 +457,7 @@
       <h3 id="finishTitle">Сессия завершена</h3>
       <p id="finishText" class="sub"></p>
       <div id="finishStreak" class="streak"></div>
+      <p id="finishCheers" class="finish-cheers" hidden></p>
       <div class="row">
         <button id="finishKeep" class="btn primary">Отлично</button>
       </div>
