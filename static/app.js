@@ -982,9 +982,8 @@ function renderShelves(dropId) {
       shelf.insertAdjacentHTML('beforeend', `<button class="shelf-hint" data-add="${s.id}">${icon(books.length ? 'arrange' : 'camera')}<span>${esc(t(books.length ? 'Перетащите сюда книгу или добавьте новую' : 'Нажмите «+» и сфотографируйте корешок, затем обложку.'))}</span></button>`);
     }
     for (const book of list) {
-      const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 22 : 0));
-      const depth = face === 'cover' ? Math.round(clamp(w * 0.085, 5, 12)) : 0;
-      const outer = w + 2 + (depth ? depth + 10 : 0);
+      const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 12 : 0));
+      const outer = w + 2 + (face === 'cover' ? 10 : 0);
       if (used > 0 && used + outer > rowWidth) { shelf = newBoard(); used = 0; }
       used += outer;
 
@@ -994,14 +993,11 @@ function renderShelves(dropId) {
       btn.dataset.id = book.id;
       btn.style.width = w + 'px';
       btn.style.height = h + 'px';
-      if (depth) btn.style.setProperty('--d', depth + 'px');
       const label = bookLabel(book) + (book.status ? ' · ' + t(STATUS[book.status].label) : '');
       btn.title = label;
       btn.setAttribute('aria-label', label);
       if (!held) {
-        const side = book.images.spine || img;
-        btn.innerHTML = (depth ? `<span class="side" aria-hidden="true"><img src="${side.url}" alt="" loading="lazy" draggable="false"></span>` : '')
-          + `<img src="${img.url}" alt="" loading="lazy" draggable="false">`
+        btn.innerHTML = `<img src="${img.url}" alt="" loading="lazy" draggable="false">`
           + statusMark(book.status)
           + '<span class="foot" aria-hidden="true"></span><span class="grip" aria-hidden="true"></span>';
       }
@@ -2520,7 +2516,7 @@ async function clearUserData(dropOutbox) {
 
 const hall = {
   ws: null, ready: false, retry: 0, timer: 0, skew: 0,
-  seats: 30, durations: [15, 30, 60], rooms: [0], room: 0, club: null, want: undefined,
+  seats: 48, durations: [15, 30, 60], rooms: [0], room: 0, club: null, want: undefined,
   readers: new Map(), walkers: new Map(), me: null, minutes: 30, bookId: null, finished: [],
   seat: null, zone: '', moving: false,
 };
@@ -2768,6 +2764,7 @@ const ZONES = {
   armchair: 'Кресло',
   pouf: 'Пуф',
   garden: 'Сад',
+  laptop: 'Медиатека',
 };
 const seatTaken = () => new Set([...hall.readers.values()].map((r) => r.seat));
 function freeSeats(zone = '') {

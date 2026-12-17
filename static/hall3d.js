@@ -16,16 +16,28 @@ const SOUTH_LANE = 9.2;
 const SIDE_LANE = 9.4;
 const WING_LANE = 13.4;
 const AISLE = 5.0;
+const EAST_X = 29;
+const WING_FRONT = ARCADE_Z;
+const WING = { x0: HALF_W + 0.6, x1: EAST_X - 0.6, z0: BACK_Z + 0.7, z1: WING_FRONT - 0.6 };
+const GATE = { z: FRONT_LANE, half: 1.2, h: 2.9 };
+const WING_LANES = [17.0, 22.5, 27.6];
+const WING_MID = -1.45;
+const WING_SOUTH = 8.6;
+const PARTITION = { z: 0.9, gap: [21.7, 23.3] };
+const BENCHES = [{ z: -3.15, lane: BACK_LANE }, { z: 0, lane: WING_MID }];
+const BENCH_X = [19.8, 25.2];
 const H_LANES = [
-  { z: GARDEN_S, span: WING_LANE },
-  { z: GARDEN_N, span: WING_LANE },
-  { z: SOUTH_LANE, span: WING_LANE },
-  { z: FRONT_LANE, span: WING_LANE },
-  { z: MID_LANE, span: SIDE_LANE },
-  { z: REAR_LANE, span: SIDE_LANE },
-  { z: BACK_LANE, span: WING_LANE },
+  ...[[GARDEN_S, WING_LANE], [GARDEN_N, WING_LANE], [SOUTH_LANE, WING_LANE], [MID_LANE, SIDE_LANE], [REAR_LANE, SIDE_LANE], [BACK_LANE, WING_LANE]]
+    .map(([z, span]) => ({ z, x0: -span, x1: span })),
+  { z: FRONT_LANE, x0: -WING_LANE, x1: WING_LANES[2] },
+  ...[BACK_LANE, WING_MID, WING_SOUTH].map((z) => ({ z, x0: WING_LANES[0], x1: WING_LANES[2] })),
 ];
-const V_LANES = [-WING_LANE, -SIDE_LANE, -AISLE, AISLE, SIDE_LANE, WING_LANE];
+const V_LANES = [
+  ...[-WING_LANE, -SIDE_LANE, -AISLE, AISLE, SIDE_LANE, WING_LANE].map((x) => ({ x, z0: BACK_LANE, z1: GARDEN_S })),
+  { x: WING_LANES[1], z0: BACK_LANE, z1: WING_SOUTH },
+  ...[WING_LANES[0], WING_LANES[2]].flatMap((x) => [{ x, z0: BACK_LANE, z1: WING_MID }, { x, z0: FRONT_LANE, z1: WING_SOUTH }]),
+];
+const wingLane = (x) => WING_LANES.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
 const DOOR = { x: -HALF_W, z: FRONT_LANE };
 const OUTSIDE = [-HALF_W - 0.9, FRONT_LANE];
 const INSIDE = [-HALF_W + 0.8, FRONT_LANE];
@@ -37,12 +49,12 @@ const TABLES = [{ z: 1.0, lane: MID_LANE }, { z: -1.75, lane: REAR_LANE }];
 const BOOK_COLORS = ['#8c2f39', '#2f5d62', '#d4a373', '#3d405b', '#6b705c', '#b56576', '#e0a458', '#355070', '#a44a3f', '#588157', '#c9b79c', '#264653'];
 const THEMES = {
   dark: {
-    bg: 0x0b0d11, outside: 0x0d0f13, wall: 0x31443d, wainscot: 0x4a2f1d, sky: 0x9c8a78, ground: 0x2e2016, hemi: 0.95,
+    bg: 0x0b0d11, outside: 0x0d0f13, wall: 0x31443d, wingWall: 0x5a626c, wingFloor: 0xa29d95, wainscot: 0x4a2f1d, sky: 0x9c8a78, ground: 0x2e2016, hemi: 0.95,
     sun: 0xffc890, sunI: 0.7, fire: 34, lamp: 11, glass: 0x1a2c52, glassI: 0.8, floor: 0xd8c6b2,
     env: 0.45, beam: 0.05, pool: 0.38, exposure: 1.15, fog: [14, 46],
   },
   light: {
-    bg: 0xcfc4b1, outside: 0xbfb29b, wall: 0xa7b59e, wainscot: 0x7c5434, sky: 0xfbf8f0, ground: 0x8f7a66, hemi: 1.25,
+    bg: 0xcfc4b1, outside: 0xbfb29b, wall: 0xa7b59e, wingWall: 0xe9e7e2, wingFloor: 0xffffff, wainscot: 0x7c5434, sky: 0xfbf8f0, ground: 0x8f7a66, hemi: 1.25,
     sun: 0xfff1d6, sunI: 2.6, fire: 8, lamp: 1.2, glass: 0x9cc8e6, glassI: 0.55, floor: 0xffffff,
     env: 0.7, beam: 0.2, pool: 0.12, exposure: 1.0, fog: [18, 60],
   },
@@ -73,6 +85,9 @@ const LIBRARIAN_SPOTS = [
   { p: [WING_LANE, 6.2], face: Math.PI / 2, act: 'shelf' },
   { p: [-2.4, BACK_LANE], face: Math.PI, act: 'shelf' },
   { p: [2.4, BACK_LANE], face: Math.PI, act: 'shelf' },
+  { p: [21.0, 9.7], via: [21.0, WING_SOUTH], face: 0, act: 'shelf' },
+  { p: [16.2, 6.6], via: [WING_LANES[0], 6.6], face: -Math.PI / 2, act: 'shelf' },
+  { p: [27.4, -5.6], via: [27.4, BACK_LANE], face: Math.PI, act: 'shelf' },
 ];
 const CAT_SPOTS = [
   { p: [1.2, -5.0], via: [1.2, BACK_LANE], face: Math.PI, act: 'sleep' },
@@ -115,6 +130,13 @@ const VISITOR_SPOTS = [
   { p: [10.2, 14.2], via: [SIDE_LANE, 14.2], face: Math.PI / 2, act: 'shelf' },
   { p: [-10.2, 15.8], via: [-SIDE_LANE, 15.8], face: -Math.PI / 2, act: 'shelf' },
   { p: [12.6, 15.6], via: [WING_LANE, 15.6], face: -Math.PI / 2, act: 'shelf' },
+  { p: [22.5, -5.7], via: [22.5, BACK_LANE], face: Math.PI, act: 'look' },
+  { p: [19.4, 9.7], via: [19.4, WING_SOUTH], face: 0, act: 'shelf' },
+  { p: [25.6, 9.7], via: [25.6, WING_SOUTH], face: 0, act: 'shelf' },
+  { p: [16.2, -2.4], via: [WING_LANES[0], -2.4], face: -Math.PI / 2, act: 'shelf' },
+  { p: [WING_LANES[2], 5.0], face: Math.PI / 2, act: 'look' },
+  { p: [19.8, BACK_LANE], face: 0, act: 'sit', seat: [19.8, BENCHES[0].z - 0.74] },
+  { p: [25.2, WING_MID], face: 0, act: 'sit', seat: [25.2, BENCHES[1].z - 0.74] },
   { p: [-12.6, 14.0], via: [-WING_LANE, 14.0], face: Math.PI / 2, act: 'shelf' },
   { p: [1.0, GARDEN_N], face: 0, act: 'coin' },
   { p: [-1.0, GARDEN_S], face: Math.PI, act: 'coin' },
@@ -141,7 +163,7 @@ const spotSeat = (kind, x, z, reach = 0) => {
 };
 const SEATS = [
   ...TABLES.flatMap((t) => [-0.6, 0.6, -1.8, 1.8, -3, 3].map((x) => ({
-    kind: 'table', x, z: t.z - 0.74, yaw: 0, stand: [x, t.lane], via: [x, t.lane],
+    kind: 'table', x, z: t.z - 0.74, yaw: 0, stand: [x, t.lane], via: [x, t.lane], exit: x < 0 ? -AISLE : AISLE,
   }))),
   spotSeat('sofa', -0.6, 4.95), spotSeat('sofa', 0.6, 4.95), spotSeat('sofa', -0.6, 7.65), spotSeat('sofa', 0.6, 7.65),
   ...[-1, 1].map((k) => ({ kind: 'pouf', x: k * 2.25, z: 6.3, yaw: -k * Math.PI / 2, stand: [k * 2.95, 6.3], via: [k * AISLE, 6.3], sitY: POUF_Y })),
@@ -149,7 +171,19 @@ const SEATS = [
   ...[-1, 1].map((k) => ({ kind: 'pouf', x: k * 10.3, z: -0.1, yaw: k * Math.PI / 2, stand: [k * SIDE_LANE, -0.1], via: [k * SIDE_LANE, -0.1], sitY: POUF_Y })),
   ...[-6.8, -3.6, 3.6, 6.8].map((x) => ({ kind: 'armchair', x, z: 8.35, yaw: 0, stand: [x, SOUTH_LANE], via: [x, SOUTH_LANE] })),
   spotSeat('garden', -2.9, 15, 0.8), spotSeat('garden', 2.9, 15, 0.8),
+  ...BENCHES.flatMap((b) => [18.6, 19.8, 21.0, 24.0, 25.2, 26.4].map((x) => ({
+    kind: 'laptop', x, z: b.z - 0.74, yaw: 0, stand: [x, b.lane], via: [x, b.lane], exit: wingLane(x), wing: true,
+  }))),
+  ...[[19.0, 1], [21.0, -1], [24.0, 1], [26.0, -1]].map(([x, k]) => ({
+    kind: 'pouf', x, z: 6.0, yaw: k * Math.PI / 2, stand: [x - k * 0.7, 6.0], via: [wingLane(x - k * 0.7), 6.0], sitY: POUF_Y, wing: true,
+  })),
+  ...[18.6, 26.4].map((x) => ({ kind: 'armchair', x, z: 1.75, yaw: 0, stand: [x, 2.6], via: [x, FRONT_LANE], wing: true })),
 ];
+for (const seat of SEATS) {
+  if (seat.spot !== undefined) continue;
+  const i = VISITOR_SPOTS.findIndex((v) => v.seat && Math.abs(v.seat[0] - seat.x) < 0.01 && Math.abs(v.seat[1] - seat.z) < 0.01);
+  if (i >= 0) seat.spot = i;
+}
 export const SEAT_KINDS = SEATS.map((seat) => seat.kind);
 const samePoint = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
 const approachSeat = (seat, from) => [...lanePath(from, seat.via), ...(samePoint(seat.via, seat.stand) ? [] : [seat.stand])];
@@ -863,16 +897,19 @@ class Walker {
   }
 }
 
+const onH = (p, l) => Math.abs(p[1] - l.z) < 0.01 && p[0] >= l.x0 - 0.01 && p[0] <= l.x1 + 0.01;
+const onV = (p, v) => Math.abs(p[0] - v.x) < 0.01 && p[1] >= v.z0 - 0.01 && p[1] <= v.z1 + 0.01;
+
 function lanePath(from, to) {
   const key = (p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`;
   const nodes = new Map();
-  for (const l of H_LANES) for (const x of V_LANES) if (Math.abs(x) <= l.span + 0.01) nodes.set(key([x, l.z]), [x, l.z]);
+  for (const l of H_LANES) {
+    for (const v of V_LANES) if (onH([v.x, l.z], l) && onV([v.x, l.z], v)) nodes.set(key([v.x, l.z]), [v.x, l.z]);
+  }
   nodes.set(key(from), from);
   nodes.set(key(to), to);
   const list = [...nodes.values()];
-  const onH = (p, l) => Math.abs(p[1] - l.z) < 0.01 && Math.abs(p[0]) <= l.span + 0.01;
-  const onV = (p, x) => Math.abs(p[0] - x) < 0.01 && p[1] <= GARDEN_S + 0.01 && p[1] >= BACK_LANE - 0.01;
-  const linked = (a, b) => H_LANES.some((l) => onH(a, l) && onH(b, l)) || V_LANES.some((x) => onV(a, x) && onV(b, x));
+  const linked = (a, b) => H_LANES.some((l) => onH(a, l) && onH(b, l)) || V_LANES.some((v) => onV(a, v) && onV(b, v));
   const dist = new Map(list.map((p) => [p, Infinity]));
   const prev = new Map();
   dist.set(from, 0);
@@ -1402,9 +1439,9 @@ class Reader extends Walker {
 
 function buildRoom(scene, refs) {
   const room = new THREE.Group();
-  const walls = { back: new THREE.Group(), front: new THREE.Group(), left: new THREE.Group(), right: new THREE.Group() };
+  const walls = Object.fromEntries(['back', 'front', 'left', 'right', 'wingBack', 'wingFront', 'wingEast', 'wingWest'].map((k) => [k, new THREE.Group()]));
   scene.add(room);
-  room.add(walls.back, walls.front, walls.left, walls.right);
+  room.add(...Object.values(walls));
   refs.walls = walls;
   refs.live = [];
   refs.sway = [];
@@ -1514,33 +1551,38 @@ function buildRoom(scene, refs) {
   add(walls.back, GEO.plane, refs.wall, [0, WH / 2, BACK_Z], [W, WH, 1]);
   add(walls.front, GEO.plane, refs.wall, [0, WH / 2, FRONT_Z], [W, WH, 1], [0, Math.PI, 0]);
   add(walls.left, GEO.plane, refs.wall, [-HALF_W, WH / 2, CZ], [D, WH, 1], [0, Math.PI / 2, 0]);
-  add(walls.right, GEO.plane, refs.wall, [HALF_W, WH / 2, CZ], [D, WH, 1], [0, -Math.PI / 2, 0]);
+  const g0 = GATE.z - GATE.half, g1 = GATE.z + GATE.half;
+  add(walls.right, GEO.plane, refs.wall, [HALF_W, WH / 2, (BACK_Z + g0) / 2], [g0 - BACK_Z, WH, 1], [0, -Math.PI / 2, 0]);
+  add(walls.right, GEO.plane, refs.wall, [HALF_W, WH / 2, (g1 + FRONT_Z) / 2], [FRONT_Z - g1, WH, 1], [0, -Math.PI / 2, 0]);
+  add(walls.right, GEO.plane, refs.wall, [HALF_W, (WH + GATE.h) / 2, GATE.z], [g1 - g0, WH - GATE.h, 1], [0, -Math.PI / 2, 0]);
   add(room, GEO.plane, mat(0x3b2a1f, { map: woodTex, roughness: 0.8 }), [0, WH, CZ], [W, D, 1], [Math.PI / 2, 0, 0]);
   add(walls.back, GEO.box, refs.wainscot, [0, 0.45, BACK_Z + 0.03], [W, 0.9, 0.06]);
   add(walls.front, GEO.box, refs.wainscot, [0, 0.45, FRONT_Z - 0.03], [W, 0.9, 0.06]);
   add(walls.left, GEO.box, refs.wainscot, [-HALF_W + 0.03, 0.45, CZ], [0.06, 0.9, D]);
-  add(walls.right, GEO.box, refs.wainscot, [HALF_W - 0.03, 0.45, CZ], [0.06, 0.9, D]);
+  add(walls.right, GEO.box, refs.wainscot, [HALF_W - 0.03, 0.45, (BACK_Z + g0) / 2], [0.06, 0.9, g0 - BACK_Z]);
+  add(walls.right, GEO.box, refs.wainscot, [HALF_W - 0.03, 0.45, (g1 + FRONT_Z) / 2], [0.06, 0.9, FRONT_Z - g1]);
   add(walls.back, GEO.box, wood, [0, H - 0.1, BACK_Z + 0.1], [W, 0.2, 0.2]);
   add(walls.front, GEO.box, wood, [0, H - 0.1, FRONT_Z - 0.1], [W, 0.2, 0.2]);
   add(walls.left, GEO.box, wood, [-HALF_W + 0.1, H - 0.1, CZ], [0.2, 0.2, D]);
   add(walls.right, GEO.box, wood, [HALF_W - 0.1, H - 0.1, CZ], [0.2, 0.2, D]);
 
-  const bookSets = { back: [], front: [], left: [], right: [], room: [] };
-  const bookcase = (parent, set, x, z, yaw, width, height, y0 = 0) => {
+  const bookSets = Object.fromEntries([...Object.keys(walls), 'room'].map((k) => [k, []]));
+  const timber = { back: darkWood, side: wood };
+  const bookcase = (parent, set, x, z, yaw, width, height, y0 = 0, frame = timber) => {
     const unit = new THREE.Group();
     unit.position.set(x, y0, z);
     unit.rotation.y = yaw;
     parent.add(unit);
     const d = 0.45;
-    add(unit, GEO.box, darkWood, [0, height / 2, -d / 2 + 0.02], [width, height, 0.04]);
-    for (const s of [-1, 1]) add(unit, GEO.box, wood, [s * (width / 2 - 0.04), height / 2, 0], [0.08, height, d]);
-    add(unit, GEO.box, wood, [0, height - 0.05, 0.03], [width + 0.14, 0.12, d + 0.08]);
-    add(unit, GEO.box, wood, [0, 0.06, 0], [width, 0.12, d]);
+    add(unit, GEO.box, frame.back, [0, height / 2, -d / 2 + 0.02], [width, height, 0.04]);
+    for (const s of [-1, 1]) add(unit, GEO.box, frame.side, [s * (width / 2 - 0.04), height / 2, 0], [0.08, height, d]);
+    add(unit, GEO.box, frame.side, [0, height - 0.05, 0.03], [width + 0.14, 0.12, d + 0.08]);
+    add(unit, GEO.box, frame.side, [0, 0.06, 0], [width, 0.12, d]);
     unit.updateMatrixWorld(true);
     const shelves = Math.max(3, Math.round(height / 0.52));
     for (let i = 0; i < shelves; i++) {
       const y = 0.12 + i * ((height - 0.2) / shelves);
-      if (i) add(unit, GEO.box, wood, [0, y - 0.02, 0], [width - 0.08, 0.04, d]);
+      if (i) add(unit, GEO.box, frame.side, [0, y - 0.02, 0], [width - 0.08, 0.04, d]);
       let bx = -width / 2 + 0.1;
       while (bx < width / 2 - 0.14) {
         const bw = rand(0.045, 0.09);
@@ -1565,10 +1607,11 @@ function buildRoom(scene, refs) {
   for (const s of [-1, 1]) for (const x of [2.85, 4.75, 8.95]) bookcase(walls.back, 'back', s * x, -6.75, 0, 1.75, 2.25, 3.06);
   for (const s of [-1, 1]) for (const x of [11.75, 13.8]) bookcase(walls.back, 'back', s * x, -6.75, 0, 1.95, 4.9);
   for (const s of [-1, 1]) for (const x of [1.4, 4.2, 7.0, 9.8, 12.6]) bookcase(walls.front, 'front', s * x, FRONT_Z - 0.25, Math.PI, 2.7, 2.75);
-  for (const z of [-5.4, -2.5, 0.4, 3.3, 6.2, 9.1, 12.0, 14.9, 17.8]) bookcase(walls.right, 'right', HALF_W - 0.25, z, -Math.PI / 2, 2.8, 4.9);
+  for (const z of [-5.4, -2.5, 0.4, 6.2, 9.1, 12.0, 14.9, 17.8]) bookcase(walls.right, 'right', HALF_W - 0.25, z, -Math.PI / 2, 2.8, 4.9);
   for (const z of [-5.4, -2.5, 0.4, 6.0, 8.9, 12.0, 14.9, 17.8]) bookcase(walls.left, 'left', -HALF_W + 0.25, z, Math.PI / 2, 2.8, 4.9);
   buildArcade(room, refs, { wood, darkWood, marble, brass }, bookcase);
   buildGarden(room, refs, { wood, darkWood, walnut, brass, marble }, bookcase);
+  buildWing(room, refs, walls, bookcase, { woodTex });
 
   const color = new THREE.Color();
   for (const [key, list] of Object.entries(bookSets)) {
@@ -1769,6 +1812,13 @@ function baseSolids() {
   disc(1.85, 7.9, 0.22);
   disc(8.3, 5.4, 0.4);
   disc(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN.r + 0.1);
+  for (const b of BENCHES) for (const x of BENCH_X) box(x, b.z - 0.2, 3.8, 1.57);
+  const [g0, g1] = PARTITION.gap;
+  box((HALF_W + g0) / 2, PARTITION.z, g0 - HALF_W, 0.16);
+  box((g1 + EAST_X) / 2, PARTITION.z, EAST_X - g1, 0.16);
+  for (const x of [20, 25]) disc(x, 6.0, 0.45);
+  for (const [x, z] of WING_PLANTS) disc(x, z, 0.22);
+  box(22.5, BACK_Z + 0.35, 4.8, 0.5);
   for (const seat of SEATS) {
     if (seat.kind === 'armchair') box(seat.x, seat.z, 0.92, 0.86);
     else if (seat.kind === 'pouf') disc(seat.x, seat.z, 0.3);
@@ -1792,8 +1842,8 @@ function clearLine(solids, a, b) {
 function lanePoint(solids, p) {
   let best = null, bestD = Infinity;
   for (const q of [
-    ...H_LANES.map((l) => [clamp(p[0], -l.span, l.span), l.z]),
-    ...V_LANES.map((x) => [x, clamp(p[1], BACK_LANE, GARDEN_S)]),
+    ...H_LANES.map((l) => [clamp(p[0], l.x0, l.x1), l.z]),
+    ...V_LANES.map((v) => [v.x, clamp(p[1], v.z0, v.z1)]),
   ]) {
     const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (d < bestD && clearLine(solids, p, q)) {
@@ -1811,8 +1861,16 @@ function routeTo(solids, from, to, via = lanePoint(solids, to)) {
   return [entry, ...lanePath(entry, via), ...(samePoint(via, to) ? [] : [to])];
 }
 
+const WING_PLANTS = [[16.1, 9.65], [28.1, 9.65], [16.1, 1.45], [28.1, 1.45]];
+
+function inside(x, z) {
+  if (Math.abs(x) <= BOUNDS.x && z >= BOUNDS.z0 && z <= BOUNDS.z1) return true;
+  if (x >= WING.x0 && x <= WING.x1 && z >= WING.z0 && z <= WING.z1) return true;
+  return x > 0 && x < WING.x0 && Math.abs(z - GATE.z) <= GATE.half - 0.3;
+}
+
 function blocked(solids, x, z, r) {
-  if (Math.abs(x) > BOUNDS.x || z < BOUNDS.z0 || z > BOUNDS.z1) return true;
+  if (!inside(x, z)) return true;
   for (const o of solids) {
     if (o.r !== undefined) {
       if (Math.hypot(x - o.x, z - o.z) < o.r + r) return true;
@@ -1844,6 +1902,215 @@ function pottedPlant(parent, x, y, z, scale, tone) {
     add(g, GEO.sphere, mat(i % 2 ? 0x4f8f3e : 0x3f7a35), [Math.cos(a) * 0.08, 0.5 + (i % 3) * 0.07, Math.sin(a) * 0.08], [0.07, 0.24, 0.07], [Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6]);
   }
   return g;
+}
+
+function buildWing(room, refs, walls, bookcase, m) {
+  const W0 = HALF_W, W1 = EAST_X, cx = (W0 + W1) / 2, w = W1 - W0;
+  const z0 = BACK_Z, z1 = WING_FRONT, cz = (z0 + z1) / 2, d = z1 - z0;
+  const WH = 6;
+  const g0 = GATE.z - GATE.half, g1 = GATE.z + GATE.half;
+  const floorTex = canvasTexture(512, 512, (g, tw, th) => {
+    g.fillStyle = '#dedad3';
+    g.fillRect(0, 0, tw, th);
+    for (let i = 0; i < 2400; i++) {
+      g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${rand(0.02, 0.07)})`;
+      g.fillRect(rand(0, tw), rand(0, th), rand(1, 3), rand(1, 3));
+    }
+    g.fillStyle = 'rgba(0,0,0,0.1)';
+    for (let k = 0; k < tw; k += 256) {
+      g.fillRect(k, 0, 2, th);
+      g.fillRect(0, k, tw, 2);
+    }
+  }, [w / 4, d / 4]);
+  refs.wingFloor = mat(THEMES.dark.wingFloor, { map: floorTex, roughness: 0.32, envMapIntensity: 1.1 });
+  refs.wingWall = mat(THEMES.dark.wingWall, { roughness: 0.92 });
+  const metal = mat(0x2b2f35, { metalness: 0.7, roughness: 0.35 });
+  const alu = mat(0xc9ccd1, { metalness: 0.8, roughness: 0.3 });
+  const oak = mat(0xd9b88c, { map: m.woodTex, roughness: 0.42 });
+  const white = mat(0xf1efea, { roughness: 0.5 });
+  const shelf = { back: mat(0xdedbd4, { roughness: 0.7 }), side: white };
+  const led = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
+  const mint = new THREE.MeshBasicMaterial({ color: 0x7fe0c4 });
+
+  add(room, GEO.plane, refs.wingFloor, [cx, 0, cz], [w, d, 1], [-Math.PI / 2, 0, 0]);
+  add(room, GEO.box, mat(0x1d1f22, { roughness: 0.8 }), [cx + 0.25, -0.33, cz], [w + 0.5, 0.6, d + 0.5]);
+  add(room, GEO.plane, mat(0xe4e1db, { roughness: 0.95 }), [cx, WH, cz], [w, d, 1], [Math.PI / 2, 0, 0]);
+  add(walls.wingBack, GEO.plane, refs.wingWall, [cx, WH / 2, z0], [w, WH, 1]);
+  add(walls.wingFront, GEO.plane, refs.wingWall, [cx, WH / 2, z1], [w, WH, 1], [0, Math.PI, 0]);
+  add(walls.wingEast, GEO.plane, refs.wingWall, [W1, WH / 2, cz], [d, WH, 1], [0, -Math.PI / 2, 0]);
+  const west = [[(z0 + g0) / 2, g0 - z0, WH / 2, WH], [(g1 + z1) / 2, z1 - g1, WH / 2, WH], [GATE.z, g1 - g0, (WH + GATE.h) / 2, WH - GATE.h]];
+  for (const [z, len, y, h] of west) add(walls.wingWest, GEO.plane, refs.wingWall, [W0 + 0.01, y, z], [len, h, 1], [0, Math.PI / 2, 0]);
+  add(walls.wingBack, GEO.box, metal, [cx, 0.05, z0 + 0.02], [w, 0.1, 0.04]);
+  add(walls.wingFront, GEO.box, metal, [cx, 0.05, z1 - 0.02], [w, 0.1, 0.04]);
+  for (const [z, len] of [[(z0 + g0) / 2, g0 - z0], [(g1 + z1) / 2, z1 - g1]]) add(walls.wingWest, GEO.box, metal, [W0 + 0.03, 0.05, z], [0.04, 0.1, len]);
+
+  for (const [parent, x] of [[walls.right, W0 - 0.06], [walls.wingWest, W0 + 0.06]]) {
+    for (const z of [g0, g1]) add(parent, GEO.box, metal, [x, GATE.h / 2, z], [0.12, GATE.h, 0.1]);
+    add(parent, GEO.box, metal, [x, GATE.h + 0.05, GATE.z], [0.12, 0.12, g1 - g0 + 0.1]);
+    add(parent, GEO.box, mint, [x + Math.sign(x - W0) * 0.065, GATE.h + 0.05, GATE.z], [0.01, 0.03, g1 - g0 - 0.3]);
+  }
+
+  add(walls.wingEast, GEO.box, refs.glass, [W1 - 0.02, 2.7, cz], [0.02, 4.2, d - 0.6]);
+  for (let i = 0; i <= 8; i++) add(walls.wingEast, GEO.box, metal, [W1 - 0.06, 2.7, z0 + 0.3 + i * ((d - 0.6) / 8)], [0.08, 4.2, 0.07]);
+  for (const y of [0.6, 1.05, 4.8]) add(walls.wingEast, GEO.box, metal, [W1 - 0.06, y, cz], [0.08, 0.07, d - 0.6]);
+  add(walls.wingEast, GEO.box, white, [W1 - 0.18, 0.62, cz], [0.3, 0.05, d - 0.6]);
+
+  const screenTex = canvasTexture(512, 288, (g, tw, th) => {
+    const bg = g.createLinearGradient(0, 0, tw, th);
+    bg.addColorStop(0, '#0f1f3a');
+    bg.addColorStop(1, '#1c4d73');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, tw, th);
+    g.fillStyle = 'rgba(127,224,196,0.9)';
+    g.fillRect(28, 26, 120, 10);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(28, 44, 200, 6);
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 6; c++) {
+        const x = 28 + c * 78, y = 74 + r * 104;
+        g.fillStyle = BOOK_COLORS[(r * 6 + c * 5) % BOOK_COLORS.length];
+        g.fillRect(x, y, 60, 84);
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.fillRect(x + 8, y + 12, 44, 5);
+        g.fillStyle = 'rgba(0,0,0,0.25)';
+        g.fillRect(x, y, 5, 84);
+      }
+    }
+  });
+  add(walls.wingBack, GEO.box, metal, [22.5, 2.75, z0 + 0.06], [4.7, 2.75, 0.1]);
+  add(walls.wingBack, GEO.plane, new THREE.MeshBasicMaterial({ map: screenTex }), [22.5, 2.75, z0 + 0.115], [4.5, 2.53, 1]);
+  add(walls.wingBack, GEO.box, white, [22.5, 0.35, z0 + 0.35], [4.8, 0.7, 0.5]);
+  for (const x of [17.6, 27.4]) bookcase(walls.wingBack, 'wingBack', x, z0 + 0.25, 0, 2.6, 2.4, 0, shelf);
+  for (const x of [17.0, 19.4, 21.8, 24.2, 26.6]) bookcase(walls.wingFront, 'wingFront', x, z1 - 0.25, Math.PI, 2.3, 2.6, 0, shelf);
+  for (const z of [-5.0, -2.4, 6.6, 9.0]) bookcase(walls.wingWest, 'wingWest', W0 + 0.25, z, Math.PI / 2, 2.3, 2.6, 0, shelf);
+
+  const pageTex = canvasTexture(128, 80, (g, tw, th) => {
+    g.fillStyle = '#eef4ff';
+    g.fillRect(0, 0, tw, th);
+    g.fillStyle = '#2f6fd6';
+    g.fillRect(0, 0, tw, 10);
+    g.fillStyle = 'rgba(30,40,60,0.45)';
+    for (let y = 20; y < th - 6; y += 8) g.fillRect(10, y, rand(60, 105), 3);
+  });
+  const screen = new THREE.MeshBasicMaterial({ map: pageTex });
+  const keys = mat(0x2a2d31, { roughness: 0.6 });
+  const deskTop = roundedBox(3.6, 0.05, 1.1, 0.03);
+  for (const b of BENCHES) {
+    for (const bx of BENCH_X) {
+      const g = new THREE.Group();
+      g.position.set(bx, 0, b.z);
+      room.add(g);
+      add(g, deskTop, oak, [0, 0.745, 0]);
+      for (const sx of [-1.7, 1.7]) {
+        for (const sz of [-0.45, 0.45]) add(g, GEO.box, metal, [sx, 0.36, sz], [0.05, 0.72, 0.05]);
+        add(g, GEO.box, metal, [sx, 0.03, 0], [0.06, 0.04, 1.0]);
+        add(g, GEO.box, metal, [sx, 0.69, 0], [0.05, 0.04, 0.95]);
+      }
+      add(g, GEO.box, metal, [0, 0.6, 0.3], [3.3, 0.06, 0.14]);
+      add(g, GEO.box, keys, [0, 0.785, 0.44], [3.2, 0.03, 0.07]);
+      add(g, GEO.cyl, metal, [0, 1.05, 0.4], [0.012, 0.56, 0.012]);
+      add(g, GEO.box, metal, [0, 1.33, 0.25], [0.9, 0.03, 0.06]);
+      add(g, GEO.box, led, [0, 1.313, 0.25], [0.84, 0.006, 0.04]);
+      blob(g, 4.2, 1.5);
+      cast(g);
+      add(room, GEO.box, metal, [bx, 3.05, b.z], [3.4, 0.06, 0.16]);
+      add(room, GEO.box, led, [bx, 3.015, b.z], [3.3, 0.012, 0.1]);
+    }
+  }
+  const fabrics = [0x2f6f73, 0x3d405b, 0xe07a5f, 0x81b29a, 0x6c757d, 0xf2cc8f].map((c) => mat(c, { roughness: 0.8 }));
+  const seatGeo = roundedBox(0.48, 0.08, 0.46, 0.04);
+  const backGeo = roundedBox(0.46, 0.42, 0.05, 0.03);
+  SEATS.forEach((s, i) => {
+    if (!s.wing) return;
+    if (s.kind === 'laptop') {
+      const l = new THREE.Group();
+      l.position.set(s.x, 0.77, s.z + 0.5);
+      room.add(l);
+      add(l, GEO.box, alu, [0, 0.008, 0], [0.34, 0.016, 0.24]);
+      add(l, GEO.box, keys, [0, 0.017, -0.02], [0.3, 0.002, 0.12]);
+      const lid = new THREE.Group();
+      lid.position.set(0, 0.016, 0.12);
+      lid.rotation.x = 0.28;
+      l.add(lid);
+      add(lid, GEO.box, alu, [0, 0.115, 0.004], [0.34, 0.23, 0.008]);
+      add(lid, GEO.plane, screen, [0, 0.115, -0.001], [0.31, 0.2, 1], [0, Math.PI, 0]);
+      add(lid, GEO.low, mint, [0, 0.12, 0.009], [0.014, 0.014, 0.004]);
+      if (i % 3 === 0) add(l, GEO.cyl, white, [0.3, 0.05, 0.02], [0.04, 0.1, 0.04]);
+      cast(l);
+      const c = new THREE.Group();
+      c.position.set(s.x, 0, s.z);
+      c.rotation.y = s.yaw;
+      room.add(c);
+      const fabric = fabrics[i % fabrics.length];
+      add(c, seatGeo, fabric, [0, 0.46, 0]);
+      add(c, backGeo, fabric, [0, 0.8, -0.24], 1, [-0.1, 0, 0]);
+      add(c, GEO.box, metal, [0, 0.6, -0.235], [0.05, 0.3, 0.03]);
+      add(c, GEO.cyl, metal, [0, 0.26, 0], [0.03, 0.36, 0.03]);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        add(c, GEO.box, metal, [Math.cos(a) * 0.14, 0.05, Math.sin(a) * 0.14], [0.28, 0.03, 0.04], [0, -a, 0]);
+        add(c, GEO.low, metal, [Math.cos(a) * 0.27, 0.03, Math.sin(a) * 0.27], 0.03);
+      }
+      blob(c, 0.8, 0.8);
+      cast(c);
+    } else if (s.kind === 'pouf') {
+      const g = new THREE.Group();
+      g.position.set(s.x, 0, s.z);
+      room.add(g);
+      add(g, roundedBox(0.58, 0.42, 0.58, 0.12), fabrics[(i + 2) % fabrics.length], [0, 0.21, 0]);
+      blob(g, 0.85, 0.85);
+      cast(g);
+    } else if (s.kind === 'armchair') {
+      armchair(room, s.x, s.z, s.yaw, { cloth: mat(0x5c6670, { roughness: 0.8 }), cushion: mat(0x75808c, { roughness: 0.85 }), darkWood: metal });
+    }
+  });
+
+  const glass = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  const frost = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide });
+  for (const [a, b] of [[W0, PARTITION.gap[0]], [PARTITION.gap[1], W1]]) {
+    const pw = b - a, px = (a + b) / 2;
+    const pane = add(room, GEO.plane, glass, [px, 1.5, PARTITION.z], [pw, 3.0, 1]);
+    pane.userData.receive = false;
+    add(room, GEO.plane, frost, [px, 1.15, PARTITION.z + 0.003], [pw, 0.14, 1]).userData.receive = false;
+    add(room, GEO.box, alu, [px, 3.0, PARTITION.z], [pw, 0.06, 0.08]);
+    add(room, GEO.box, alu, [px, 0.04, PARTITION.z], [pw, 0.08, 0.08]);
+    const n = Math.max(1, Math.round(pw / 1.6));
+    for (let k = 0; k <= n; k++) add(room, GEO.box, alu, [a + (pw * k) / n, 1.5, PARTITION.z], [0.05, 3.0, 0.07]);
+  }
+
+  const rugTex = canvasTexture(384, 192, (g, tw, th) => {
+    g.fillStyle = '#c9ccc8';
+    g.fillRect(0, 0, tw, th);
+    const tones = ['#2f6f73', '#e07a5f', '#f2cc8f', '#81b29a'];
+    for (let k = 0; k < 9; k++) {
+      g.fillStyle = tones[k % tones.length];
+      g.globalAlpha = 0.55;
+      g.fillRect(24 + k * 38, 22, 18, th - 44);
+    }
+    g.globalAlpha = 1;
+  });
+  add(room, GEO.plane, mat(0xffffff, { map: rugTex, roughness: 0.95 }), [22.5, 0.006, 6.0], [9.6, 3.6, 1], [-Math.PI / 2, 0, 0]);
+  for (const x of [20, 25]) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, 6.0);
+    room.add(g);
+    add(g, GEO.cyl, white, [0, 0.4, 0], [0.42, 0.03, 0.42]);
+    add(g, GEO.cyl, metal, [0, 0.2, 0], [0.03, 0.4, 0.03]);
+    add(g, GEO.cyl, metal, [0, 0.01, 0], [0.25, 0.02, 0.25]);
+    add(g, GEO.box, keys, [0.1, 0.425, -0.05], [0.24, 0.012, 0.17], [0, 0.4, 0]);
+    add(g, GEO.box, mat(pick(BOOK_COLORS)), [-0.15, 0.43, 0.1], [0.22, 0.03, 0.16], [0, -0.3, 0]);
+    blob(g, 1.1, 1.1);
+    cast(g);
+    add(room, new THREE.TorusGeometry(0.42, 0.018, 8, 48), led, [x, 3.2, 6.0], 1, [Math.PI / 2, 0, 0]);
+  }
+  for (const [x, z] of WING_PLANTS) pottedPlant(room, x, 0, z, 1.4, 0xf1efea);
+
+  for (const z of [-1.6, 6.0]) {
+    const light = new THREE.PointLight(0xeef3ff, THEMES.dark.lamp, 13, 1.4);
+    light.position.set(22.5, 3.6, z);
+    room.add(light);
+    refs.lamps.push(light);
+  }
 }
 
 function buildArcade(room, refs, m, bookcase) {
@@ -2664,6 +2931,7 @@ function buildLounge(room, refs, m) {
   const velvet = { cloth: mat(0x8a3a2e, { roughness: 0.7 }), cushion: mat(0x9c4636, { roughness: 0.75 }), darkWood: m.darkWood };
   const moss = { cloth: mat(0x3d5c45, { roughness: 0.7 }), cushion: mat(0x4a6b52, { roughness: 0.75 }), darkWood: m.darkWood };
   for (const seat of SEATS) {
+    if (seat.wing) continue;
     if (seat.kind === 'armchair') armchair(room, seat.x, seat.z, seat.yaw, Math.abs(seat.x) > 5 ? moss : velvet);
     else if (seat.kind === 'pouf') pouf(room, seat.x, seat.z, Math.abs(seat.x) > 5 ? 0x2f6f73 : 0xc98f2e, { brass: m.brass, darkWood: m.darkWood });
   }
@@ -2785,14 +3053,18 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
   }
   const seatMarks = new THREE.Group();
   scene.add(seatMarks);
-  const markGeo = new THREE.TorusGeometry(0.3, 0.04, 8, 40);
-  const pinGeo = new THREE.ConeGeometry(0.11, 0.22, 16);
-  const hitGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.6, 10);
+  const markGeo = new THREE.SphereGeometry(0.07, 16, 10);
+  const pinGeo = new THREE.ConeGeometry(0.05, 0.11, 12);
+  const floorGeo = new THREE.RingGeometry(0.2, 0.25, 32);
+  const hitGeo = new THREE.CylinderGeometry(0.45, 0.45, 1.4, 10);
   const markMats = {
-    free: new THREE.MeshBasicMaterial({ color: 0x7fe0c4, transparent: true, opacity: 0.92, depthWrite: false }),
+    free: new THREE.MeshBasicMaterial({ color: 0x7fe0c4, transparent: true, opacity: 0.9, depthWrite: false }),
     chosen: new THREE.MeshBasicMaterial({ color: 0xf2b85b, transparent: true, opacity: 1, depthWrite: false }),
+    floor: new THREE.MeshBasicMaterial({ color: 0x7fe0c4, transparent: true, opacity: 0.45, depthWrite: false }),
+    floorChosen: new THREE.MeshBasicMaterial({ color: 0xf2b85b, transparent: true, opacity: 0.7, depthWrite: false }),
   };
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const MARK_Y = 1.08;
   let freeSeats = new Set();
   let nearSeat = null;
   let pendingSeat = null;
@@ -2835,11 +3107,13 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
       g.position.set(s.x, 0, s.z);
       g.userData.seat = i;
       const m = i === chosen ? markMats.chosen : markMats.free;
-      const ring = add(g, markGeo, m, [0, 1.32, 0], 1, [Math.PI / 2, 0, 0]);
-      ring.renderOrder = 5;
-      const pin = add(g, pinGeo, m, [0, 1.12, 0], 1, [Math.PI, 0, 0]);
+      const head = add(g, markGeo, m, [0, MARK_Y, 0]);
+      head.renderOrder = 5;
+      const pin = add(g, pinGeo, m, [0, MARK_Y - 0.09, 0], 1, [Math.PI, 0, 0]);
       pin.renderOrder = 5;
-      add(g, hitGeo, hitMat, [0, 0.8, 0]);
+      const ring = add(g, floorGeo, i === chosen ? markMats.floorChosen : markMats.floor, [0, 0.015, 0], 1, [-Math.PI / 2, 0, 0]);
+      ring.userData.receive = false;
+      add(g, hitGeo, hitMat, [0, 0.7, 0]);
       g.userData.chosen = i === chosen;
       seatMarks.add(g);
     }
@@ -2963,6 +3237,8 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     refs.glass.emissive.set(th.glass);
     refs.glass.emissiveIntensity = th.glassI;
     refs.floor.color.set(th.floor);
+    refs.wingWall.color.set(th.wingWall);
+    refs.wingFloor.color.set(th.wingFloor);
   }
 
   function makeLabel(id) {
@@ -3364,10 +3640,12 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     chatter(t);
     trackSeats();
     seatMarks.children.forEach((g, k) => {
-      const bob = Math.sin(t * 3 + k) * 0.05;
-      g.children[0].position.y = 1.32 + bob;
-      g.children[1].position.y = 1.12 + bob;
-      g.children[0].scale.setScalar(g.userData.chosen ? 1.15 + Math.sin(t * 5) * 0.08 : 1);
+      const bob = Math.sin(t * 3 + k) * 0.03;
+      g.children[0].position.y = MARK_Y + bob;
+      g.children[1].position.y = MARK_Y - 0.09 + bob;
+      const pulse = g.userData.chosen ? 1.2 + Math.sin(t * 5) * 0.1 : 1;
+      g.children[0].scale.setScalar(pulse);
+      g.children[2].scale.setScalar(pulse);
     });
     for (const n of npcs) n.update(dt, t);
     for (const r of readers.values()) {
@@ -3408,7 +3686,12 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     camera.lookAt(view.target);
     const cam = camera.position;
     refs.walls.left.visible = cam.x > -HALF_W + 0.4;
-    refs.walls.right.visible = cam.x < HALF_W - 0.4;
+    const wing = view.target.x > HALF_W;
+    refs.walls.right.visible = cam.x < HALF_W - 0.4 && !wing;
+    refs.walls.wingWest.visible = cam.x > HALF_W + 0.4;
+    refs.walls.wingEast.visible = cam.x < EAST_X - 0.4;
+    refs.walls.wingBack.visible = cam.z > BACK_Z + 0.4;
+    refs.walls.wingFront.visible = cam.z < WING_FRONT - 0.4;
     refs.walls.back.visible = cam.z > BACK_Z + 0.4;
     refs.walls.front.visible = cam.z < FRONT_Z - 0.4;
     camera.updateMatrixWorld();
@@ -3522,10 +3805,9 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
       if (seat) {
         const [sx, sz] = blocked(refs.solid, seat.stand[0], seat.stand[1], 0.26) ? seat.via : seat.stand;
         avatar.place(sx, sz, seat.yaw + Math.PI);
-        if (seat.kind === 'table') {
-          const exit = (seat.x < 0 ? -1 : 1) * AISLE;
-          avatar.go([[exit, sz]]);
-          avatar.yaw = Math.atan2(exit - sx, 0);
+        if (seat.exit !== undefined) {
+          avatar.go([[seat.exit, sz]]);
+          avatar.yaw = Math.atan2(seat.exit - sx, 0);
         }
       } else avatar.place(INSIDE[0] + 0.6, FRONT_LANE, Math.PI / 2);
       scene.add(avatar.root);

@@ -338,24 +338,17 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.45; }
   position: absolute; left: -12%; right: -12%; bottom: -4px; height: 10px; z-index: -1; pointer-events: none;
   background: radial-gradient(closest-side, rgba(0, 0, 0, .5), rgba(0, 0, 0, 0)); filter: blur(1px);
 }
-.book.cover { --d: 8px; margin: 0 6px 0 calc(var(--d) + 4px); }
-.book.cover img { position: relative; z-index: 1; border-radius: 1px 3px 3px 1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
-.book.cover .side {
-  position: absolute; right: 100%; top: 0; bottom: 0; width: var(--d); overflow: hidden; pointer-events: none;
-  clip-path: polygon(0 3.5%, 100% 0, 100% 100%, 0 98%); background: #2b2522;
-}
-.book.cover .side img { width: 100%; height: 100%; object-fit: cover; object-position: left center; border-radius: 0; box-shadow: none; filter: brightness(.62) saturate(.9); }
-.book.cover .side::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, .45), rgba(255, 255, 255, .08) 70%, rgba(0, 0, 0, .25)); }
+.book.cover { margin: 0 5px; }
+.book.cover img { position: relative; z-index: 1; border-radius: 1px 3px 3px 1px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .22); }
 .book.cover::after {
   content: ""; position: absolute; inset: 0; z-index: 2; border-radius: 1px 3px 3px 1px; pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .08) 2.5%, rgba(255, 255, 255, .2) 4.5%, rgba(0, 0, 0, .12) 6.5%, rgba(0, 0, 0, 0) 9%),
-    linear-gradient(112deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .04) 30%, rgba(255, 255, 255, 0) 46%),
-    linear-gradient(transparent 88%, rgba(0, 0, 0, .18));
+    linear-gradient(90deg, rgba(0, 0, 0, .28), rgba(0, 0, 0, 0) 3%, rgba(0, 0, 0, .16) 5.5%, rgba(255, 255, 255, .14) 7%, rgba(255, 255, 255, 0) 10%),
+    linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, 0) 85%, rgba(0, 0, 0, .14));
 }
 .book.cover::before {
-  content: ""; position: absolute; z-index: 0; left: 10%; right: -10px; top: 8%; bottom: 0; pointer-events: none;
-  background: rgba(0, 0, 0, .5); filter: blur(7px); transform: skewX(-8deg); transform-origin: 0 100%; border-radius: 4px;
+  content: ""; position: absolute; z-index: 0; inset: 4px -3px 0 3px; pointer-events: none;
+  background: rgba(0, 0, 0, .45); filter: blur(5px); border-radius: 3px;
 }
 @media (hover: hover) { .book:hover { transform: translateY(-8px); filter: drop-shadow(0 10px 12px var(--shadow)); } }
 .book:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

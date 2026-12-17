@@ -240,7 +240,7 @@ class ViewMessage(Strict):
     room: Annotated[int, Field(ge=0, le=1000, strict=True)]
     club: Id | None = None
 
-HALL_SEATS = 30
+HALL_SEATS = 48
 SeatIndex = Annotated[int, Field(ge=0, lt=HALL_SEATS, strict=True)]
 
 class SitMessage(Strict):
@@ -265,12 +265,12 @@ class ReactMessage(Strict):
     to: Id
     emoji: Reaction
 
-HALL_X = 14.6
+HALL_X = (-14.6, 28.6)
 HALL_Z = (-6.4, 18.4)
 
 class WalkMessage(Strict):
     type: Literal["walk"]
-    x: Annotated[float, Field(strict=True, ge=-HALL_X, le=HALL_X, allow_inf_nan=False)]
+    x: Annotated[float, Field(strict=True, ge=HALL_X[0], le=HALL_X[1], allow_inf_nan=False)]
     z: Annotated[float, Field(strict=True, ge=HALL_Z[0], le=HALL_Z[1], allow_inf_nan=False)]
     yaw: Annotated[float, Field(strict=True, ge=-7, le=7, allow_inf_nan=False)]
 
