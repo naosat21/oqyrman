@@ -1069,17 +1069,17 @@ button.cell:active { background: var(--g-fill-2); transform: none; }
 .auth-title { margin: 0; font: 650 32px/1.1 var(--serif); letter-spacing: -.022em; }
 .auth-card > .sub { margin-top: 6px; }
 .auth-card .seg { margin-top: 22px; }
-:is(#authForm, #pwForm) .group { border-radius: 16px; }
-:is(#authForm, #pwForm) .cell-field { position: relative; flex-direction: row; align-items: center; gap: 12px; padding: 0 14px; min-height: 54px; color: var(--text); }
-:is(#authForm, #pwForm) .cell-field + .cell-field::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--g-stroke); }
-:is(#authForm, #pwForm) .cell-field > label { flex: 0 0 82px; line-height: 1.2; color: var(--text); font-size: 15px; font-weight: 600; transition: color .15s; }
-:is(#authForm, #pwForm) .cell-field:focus-within > label { color: var(--accent); }
-:is(#authForm, #pwForm) .cell-field:has([aria-invalid]) > label { color: var(--danger); }
-:is(#authForm, #pwForm) .cell-field .pw-wrap { flex: 1; min-width: 0; }
-:is(#authForm, #pwForm) .cell-field input, :is(#authForm, #pwForm) .cell-field input:focus, :is(#authForm, #pwForm) .cell-field input:hover, :is(#authForm, #pwForm) .cell-field input[aria-invalid] {
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .group { border-radius: 16px; }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field { position: relative; flex-direction: row; align-items: center; gap: 12px; padding: 0 14px; min-height: 54px; color: var(--text); }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field + .cell-field::before { content: ""; position: absolute; top: 0; left: 14px; right: 0; height: 1px; background: var(--g-stroke); }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field > label { flex: 0 0 82px; line-height: 1.2; color: var(--text); font-size: 15px; font-weight: 600; transition: color .15s; }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field:focus-within > label { color: var(--accent); }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field:has([aria-invalid]) > label { color: var(--danger); }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field .pw-wrap { flex: 1; min-width: 0; }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field input, :is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field input:focus, :is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field input:hover, :is(#authForm, #pwForm, #forgotForm, #resetForm) .cell-field input[aria-invalid] {
   flex: 1; min-width: 0; border: 0; border-radius: 0; background: none; box-shadow: none; padding: 16px 0;
 }
-:is(#authForm, #pwForm) .pw-wrap input { padding-right: 44px; }
+:is(#authForm, #pwForm, #forgotForm, #resetForm) .pw-wrap input { padding-right: 44px; }
 .form-notes { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; margin-top: -4px; }
 .form-notes:not(:has(> :not([hidden]))) { display: none; }
 
@@ -1369,6 +1369,19 @@ button.cell:active { background: var(--g-fill-2); transform: none; }
 .form-safe .ic { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--ok); }
 .pw-sheet .group { margin: 0; }
 #authForm:has(#confirmField:not([hidden])) .cell-field > label { flex-basis: 116px; }
-#pwForm .cell-field > label { flex-basis: 126px; }
-#pwForm .cell-field input { font-size: 16px; }
+:is(#pwForm, #resetForm) .cell-field > label { flex-basis: 126px; }
+:is(#pwForm, #forgotForm, #resetForm) .cell-field input { font-size: 16px; }
+.btn.plain.forgot-btn { align-self: center; min-height: 40px; margin-top: -4px; padding: 0 14px; font-size: 15px; background: none; border: 0; box-shadow: none; backdrop-filter: none; }
+.btn.plain.forgot-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+.reset-sheet .sheet-head h2 { white-space: normal; text-wrap: balance; line-height: 1.15; }
+.reset-step { display: flex; flex-direction: column; gap: 14px; }
+.reset-step[hidden] { display: none; }
+.reset-lead { margin: -4px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.reset-done { align-items: center; text-align: center; padding: 6px 4px 0; }
+.reset-done .tile { width: 52px; height: 52px; border-radius: 16px; }
+.reset-done .tile .ic { width: 26px; height: 26px; }
+.reset-done p { margin: 0; font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.reset-done small { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.reset-done .btn { align-self: stretch; }
+.reset-sheet .form-error { margin-top: 2px; }
 .pw-sheet .form-notes { margin-top: -4px; }

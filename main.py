@@ -69,7 +69,7 @@ SECURITY_HEADERS = {
 FIELD_NAMES = {
     "email": "Email", "password": "Пароль", "name": "Имя", "title": "Название", "author": "Автор",
     "text": "Текст", "page": "Страница", "scale": "Размер", "facing": "Сторона", "kind": "Тип",
-    "character": "Персонаж", "ids": "Порядок", "shelves": "Полки", "books": "Книги", "shelf_id": "Полка", "image": "Фото", "type": "Тип", "book_id": "Книга", "note_id": "Заметка", "current": "Текущий пароль", "new": "Новый пароль",
+    "character": "Персонаж", "ids": "Порядок", "shelves": "Полки", "books": "Книги", "shelf_id": "Полка", "image": "Фото", "type": "Тип", "book_id": "Книга", "note_id": "Заметка", "current": "Текущий пароль", "new": "Новый пароль", "token": "Ссылка", "lang": "Язык",
 }
 ERROR_TEXT = {
     "missing": "обязательное поле",

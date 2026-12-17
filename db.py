@@ -28,6 +28,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at   TEXT COLLATE "C" NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    created_at TEXT COLLATE "C" NOT NULL,
+    expires_at TEXT COLLATE "C" NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS shelves (
     id          TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -94,6 +101,8 @@ CREATE INDEX IF NOT EXISTS notes_book ON book_notes (book_id, created_at);
 CREATE INDEX IF NOT EXISTS notes_user ON book_notes (user_id, created_at);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions (expires_at);
+CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets (user_id);
+CREATE INDEX IF NOT EXISTS password_resets_expiry ON password_resets (expires_at);
 CREATE INDEX IF NOT EXISTS shelves_user ON shelves (user_id, position);
 CREATE INDEX IF NOT EXISTS books_shelf ON books (shelf_id, position);
 CREATE UNIQUE INDEX IF NOT EXISTS reading_one_active ON reading_sessions (user_id) WHERE status = 'active';
@@ -174,6 +183,46 @@ def update_user(user_id: str, fields: dict) -> None:
 def set_password_hash(user_id: str, password_hash: str) -> None:
     with connect() as conn:
         conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+
+
+def change_password(user_id: str, password_hash: str, keep_session: str) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+        conn.execute("DELETE FROM sessions WHERE user_id = %s AND token_hash <> %s", (user_id, keep_session))
+        conn.execute("DELETE FROM password_resets WHERE user_id = %s", (user_id,))
+
+
+def create_password_reset(token_hash: str, user_id: str, now: str, expires_at: str) -> None:
+    with connect() as conn:
+        _lock_user(conn, user_id)
+        conn.execute("DELETE FROM password_resets WHERE user_id = %s OR expires_at <= %s", (user_id, now))
+        conn.execute(
+            "INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (%s, %s, %s, %s)",
+            (token_hash, user_id, now, expires_at),
+        )
+
+
+def password_reset_user(token_hash: str, now: str) -> dict | None:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT u.* FROM password_resets r JOIN users u ON u.id = r.user_id "
+            "WHERE r.token_hash = %s AND r.expires_at > %s",
+            (token_hash, now),
+        ).fetchone()
+
+
+def consume_password_reset(token_hash: str, user_id: str, now: str, password_hash: str) -> bool:
+    with connect() as conn:
+        claimed = conn.execute(
+            "DELETE FROM password_resets WHERE token_hash = %s AND user_id = %s AND expires_at > %s RETURNING user_id",
+            (token_hash, user_id, now),
+        ).fetchone()
+        if not claimed:
+            return False
+        conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
+        conn.execute("DELETE FROM password_resets WHERE user_id = %s", (user_id,))
+        conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
+        return True
 
 
 def get_user_by_google(sub: str) -> dict | None:

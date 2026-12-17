@@ -16,6 +16,7 @@ NoteKind = Literal["note", "quote"]
 Character = Literal["flame", "owl", "cat", "fox", "leopard", "leaf"]
 DailyGoal = Literal[10, 15, 20, 30, 45, 60]
 Reaction = Literal["clap", "fire", "book", "heart"]
+Lang = Literal["ru", "kk"]
 Sticker = Literal["hello", "reading", "great", "quiet", "thanks", "tea", "wow", "bye", "done"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
@@ -153,6 +154,14 @@ class PasswordChange(Strict):
         if self.current == self.new:
             raise ValueError("Новый пароль должен отличаться от текущего")
         return self
+
+class PasswordResetRequest(Strict):
+    email: Email
+    lang: Lang = "ru"
+
+class PasswordReset(Strict):
+    token: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_\-]{43}$")]
+    password: Password
 
 class GoogleCredential(Strict):
     credential: Annotated[str, Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+$")]

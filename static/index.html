@@ -62,6 +62,7 @@
       <symbol id="i-flower" viewBox="0 0 24 24"><circle cx="12" cy="6.6" r="2.4"/><circle cx="16.8" cy="10" r="2.4"/><circle cx="14.9" cy="15.4" r="2.4"/><circle cx="9.1" cy="15.4" r="2.4"/><circle cx="7.2" cy="10" r="2.4"/><circle cx="12" cy="11.3" r="1.2"/></symbol>
       <symbol id="i-sunny" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></symbol>
       <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19C5 10 10 4.5 20 4c.4 9.5-5 15-14 15z"/><path d="M5 19c3-4.5 6.5-7.5 10-9.5"/></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 5.5 7.5-5.5"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.2"/><path d="M11 12l8.5-8.5M16.5 6.5l2.5 2.5M14.5 8.5l2 2"/></symbol>
       <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="10" rx="1.8"/><path d="M1.5 18.5h16"/><rect x="17.5" y="9" width="5" height="11" rx="1.4"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
@@ -143,6 +144,7 @@
             <p id="pwSafe" class="form-safe" hidden><svg class="ic"><use href="#i-shield"/></svg><span>Пароль хранится только в виде стойкого хэша scrypt с солью — его не видит никто, даже мы</span></p>
           </div>
           <button class="btn primary big" type="submit" id="authSubmit"><span id="authSubmitText">Войти</span></button>
+          <button id="forgotBtn" type="button" class="btn plain forgot-btn" hidden>Забыли пароль?</button>
         </form>
       </div>
       <p id="authError" class="form-error" hidden></p>
@@ -495,6 +497,55 @@
       </div>
       <button id="pwSubmit" class="btn primary big" type="submit">Сохранить пароль</button>
     </form>
+  </div>
+
+  <div id="resetSheet" class="overlay" hidden>
+    <div class="sheet pw-sheet reset-sheet" role="dialog" aria-modal="true" aria-labelledby="resetTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="resetTitle"></h2>
+        <button id="resetClose" type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <form id="forgotForm" class="reset-step" novalidate hidden>
+        <p class="reset-lead">Укажите email аккаунта — мы пришлём ссылку для нового пароля</p>
+        <div class="group">
+          <div class="field cell-field">
+            <label for="forgotEmail">Email</label>
+            <input id="forgotEmail" name="email" type="email" inputmode="email" autocomplete="username email" autocapitalize="off" spellcheck="false" maxlength="254" enterkeyhint="send" required aria-describedby="forgotEmailErr">
+          </div>
+        </div>
+        <div class="form-notes">
+          <small id="forgotEmailErr" class="field-error" role="alert" hidden></small>
+        </div>
+        <button id="forgotSubmit" class="btn primary big" type="submit">Отправить ссылку</button>
+      </form>
+      <div id="forgotDone" class="reset-step reset-done" hidden>
+        <span class="tile teal"><svg class="ic"><use href="#i-mail"/></svg></span>
+        <p id="forgotDoneText"></p>
+        <small>Не пришло? Проверьте папку «Спам» или запросите ссылку ещё раз через пару минут.</small>
+        <button id="forgotOk" type="button" class="btn primary big">Понятно</button>
+      </div>
+      <form id="resetForm" class="reset-step" novalidate hidden>
+        <div class="group">
+          <div class="field cell-field">
+            <label for="resetNew">Новый пароль</label>
+            <input id="resetNew" name="password" type="password" autocomplete="new-password" maxlength="200" enterkeyhint="next" required aria-describedby="resetNewErr">
+          </div>
+          <div class="field cell-field">
+            <label for="resetNew2">Повтор пароля</label>
+            <input id="resetNew2" name="password2" type="password" autocomplete="new-password" maxlength="200" enterkeyhint="go" required aria-describedby="resetNew2Err">
+          </div>
+        </div>
+        <div class="form-notes">
+          <div id="resetMeter" class="pw-meter" hidden aria-live="polite"><i></i><span></span></div>
+          <small id="resetNewErr" class="field-error" role="alert" hidden></small>
+          <small id="resetNew2Err" class="field-error" role="alert" hidden></small>
+          <p class="form-safe"><svg class="ic"><use href="#i-shield"/></svg><span>После сброса все устройства выйдут из аккаунта, а вы войдёте с новым паролем</span></p>
+        </div>
+        <button id="resetSubmit" class="btn primary big" type="submit">Сохранить и войти</button>
+      </form>
+      <p id="resetError" class="form-error" role="alert" hidden></p>
+    </div>
   </div>
 
   <div id="promptDlg" class="overlay center" hidden>

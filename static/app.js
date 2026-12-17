@@ -87,6 +87,8 @@ const api = {
   updateMe: (d) => request('/auth/me', json('PATCH', d)),
   hallStats: () => request('/hall/stats?tz=' + new Date().getTimezoneOffset()),
   changePassword: (d) => request('/auth/password', json('POST', d)),
+  forgotPassword: (d) => request('/auth/password/forgot', json('POST', d)),
+  resetPassword: (d) => request('/auth/password/reset', json('POST', d)),
   sessions: () => request('/auth/sessions'),
   revokeSessions: () => request('/auth/sessions/revoke', { method: 'POST' }),
 };
@@ -323,6 +325,7 @@ function renderAuthMode() {
   $('#pwSafe').hidden = !reg;
   $('#pwHint').hidden = !reg;
   $('#authSubmitText').textContent = t(reg ? 'Создать аккаунт' : 'Войти');
+  $('#forgotBtn').hidden = reg || !authConfig?.password_reset;
   pwInput.autocomplete = reg ? 'new-password' : 'current-password';
   pwInput.enterKeyHint = reg ? 'next' : 'go';
   setPwVisible(pwInput.type === 'text');
@@ -458,6 +461,116 @@ authForm.onsubmit = async (e) => {
   }
 };
 renderAuthMode();
+
+const RESET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
+const reset = { token: '', step: '' };
+function resetFieldError(id, msg) {
+  const el = $('#' + id + 'Err'), input = $('#' + id);
+  el.textContent = msg || '';
+  el.hidden = !msg;
+  if (msg) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+}
+function resetError(msg) {
+  $('#resetError').textContent = msg || '';
+  $('#resetError').hidden = !msg;
+}
+function setResetStep(step) {
+  reset.step = step;
+  $('#forgotForm').hidden = step !== 'forgot';
+  $('#forgotDone').hidden = step !== 'sent';
+  $('#resetForm').hidden = step !== 'reset';
+  $('#resetTitle').textContent = t(step === 'reset' ? 'Новый пароль' : 'Восстановление пароля');
+  resetError('');
+}
+function openReset(step, token = '') {
+  reset.token = token;
+  $('#forgotForm').reset();
+  $('#resetForm').reset();
+  for (const id of ['forgotEmail', 'resetNew', 'resetNew2']) resetFieldError(id, '');
+  paintMeter($('#resetMeter'), '');
+  if (step === 'forgot') $('#forgotEmail').value = authForm.elements.email.value.trim().toLowerCase();
+  setResetStep(step);
+  show($('#resetSheet'));
+  setTimeout(() => $(step === 'reset' ? '#resetNew' : '#forgotEmail').focus(), 80);
+}
+function closeReset() {
+  hide($('#resetSheet'));
+  reset.token = '';
+  $('#resetForm').reset();
+}
+function setBtnBusy(btn, busy) {
+  btn.disabled = busy;
+  btn.setAttribute('aria-busy', String(busy));
+  btn.classList.toggle('loading', busy);
+}
+$('#forgotBtn').onclick = () => openReset('forgot');
+$('#resetClose').onclick = closeReset;
+$('#forgotOk').onclick = closeReset;
+$('#resetSheet').addEventListener('click', (e) => { if (e.target.id === 'resetSheet') closeReset(); });
+swipeToClose($('.reset-sheet'), closeReset);
+for (const id of ['forgotEmail', 'resetNew', 'resetNew2']) $('#' + id).addEventListener('input', () => { resetFieldError(id, ''); resetError(''); });
+$('#resetNew').addEventListener('input', () => paintMeter($('#resetMeter'), $('#resetNew').value));
+
+$('#forgotForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $('#forgotSubmit');
+  if (btn.disabled) return;
+  const email = $('#forgotEmail').value.trim().toLowerCase();
+  $('#forgotEmail').value = email;
+  const err = !email ? t('Введите email') : email.length > 254 || !EMAIL_RE.test(email) ? t('Неверный формат email') : '';
+  resetFieldError('forgotEmail', err);
+  if (err) return $('#forgotEmail').focus();
+  setBtnBusy(btn, true);
+  try {
+    await api.forgotPassword({ email, lang: LANG });
+    $('#forgotDoneText').textContent = t('Если аккаунт {email} существует, мы отправили на него ссылку. Она действует 30 минут.', { email });
+    setResetStep('sent');
+    $('#forgotOk').focus();
+  } catch (err) {
+    if (err.status === 422) resetFieldError('forgotEmail', err.message);
+    else resetError(err.message);
+  } finally {
+    setBtnBusy(btn, false);
+  }
+};
+
+$('#resetForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const btn = $('#resetSubmit');
+  if (btn.disabled) return;
+  const password = $('#resetNew').value, again = $('#resetNew2').value;
+  const errs = {};
+  if (password.length < 8) errs.resetNew = t('Пароль должен быть не короче 8 символов');
+  else if (trivialPw(password)) errs.resetNew = t('Пароль слишком простой, придумайте другой');
+  else if (again !== password) errs.resetNew2 = t('Пароли не совпадают');
+  for (const id of ['resetNew', 'resetNew2']) resetFieldError(id, errs[id] || '');
+  const bad = Object.keys(errs);
+  if (bad.length) return $('#' + bad[0]).focus();
+  setBtnBusy(btn, true);
+  try {
+    me = await api.resetPassword({ token: reset.token, password });
+    closeReset();
+    localStorage.setItem('welcomed', '1');
+    enterApp();
+    toast(t('Пароль изменён, вы вошли в аккаунт'));
+  } catch (err) {
+    if (err.status === 422) resetFieldError('resetNew', err.message);
+    else if (err.status === 400) {
+      setResetStep('forgot');
+      resetError(err.message);
+    } else resetError(err.message);
+  } finally {
+    setBtnBusy(btn, false);
+  }
+};
+
+function takeResetToken() {
+  if (!location.hash.startsWith('#reset=')) return null;
+  const token = location.hash.slice(7);
+  history.replaceState(null, '', location.pathname + location.search);
+  return RESET_TOKEN_RE.test(token) ? token : '';
+}
 
 async function enterApp() {
   authError('');
@@ -1063,7 +1176,7 @@ function closeOverlays() {
 }
 
 document.addEventListener('click', (e) => {
-  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet'].includes(e.target.id);
+  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet'].includes(e.target.id);
   if (e.target.closest('[data-close]') || backdrop) closeOverlays();
 });
 document.addEventListener('keydown', (e) => {
@@ -1072,6 +1185,7 @@ document.addEventListener('keydown', (e) => {
   if (menuClose) return menuClose();
   if (!$('#dialog').hidden) return $('#dlgCancel').click();
   if (!$('#pwSheet').hidden) return closePwSheet();
+  if (!$('#resetSheet').hidden) return closeReset();
   if (!$('#stickerTray').hidden) return closeStickers();
   if (readerOpen) return closeReader();
   if (hallFull()) return setHallFull(false);
@@ -1421,7 +1535,7 @@ async function runDetect() {
   const session = ++ed.session;
   ed.touched = false;
   setPill('busy', t('Ищу края книги…'));
-  const pts = await detectCorners(photo, flowKind(), (msg) => session === ed.session && setPill('busy', msg));
+  const pts = await detectCorners(photo, flowKind(), (msg) => session === ed.session && setPill('busy', t(msg)));
   if (session !== ed.session || $('#editor').hidden) return;
   if (!pts) return setPill('warn', t('Не нашёл края, поправьте рамку'), 3500);
   if (ed.touched) return setPill(null);
@@ -2804,6 +2918,18 @@ window.addEventListener('resize', () => {
 });
 
 applyTheme(localStorage.getItem('theme') || 'auto');
-api.me().then((user) => { me = user; enterApp(); }).catch(() => showAuth());
+async function openResetLink(token) {
+  await showAuth();
+  setAuthStep('form');
+  if (token) openReset('reset', token);
+  else authError(t('Ссылка для сброса пароля недействительна или устарела'));
+}
+window.addEventListener('hashchange', () => {
+  const token = takeResetToken();
+  if (token !== null) openResetLink(token);
+});
+const resetToken = takeResetToken();
+if (resetToken === null) api.me().then((user) => { me = user; enterApp(); }).catch(() => showAuth());
+else openResetLink(resetToken);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

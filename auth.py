@@ -10,11 +10,15 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Cookie, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Request, Response
 
 import db
+import mailer
 from ratelimit import RateLimiter
-from schemas import Credentials, GoogleCredential, PasswordChange, ProfilePatch, Registration, contains_identity
+from schemas import (
+    Credentials, GoogleCredential, PasswordChange, PasswordReset, PasswordResetRequest, ProfilePatch, Registration,
+    contains_identity,
+)
 
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
@@ -25,12 +29,17 @@ SESSION_TOUCH = timedelta(minutes=1)
 PICTURE_RE = re.compile(r"^https://[a-z0-9.-]+\.googleusercontent\.com/[A-Za-z0-9_\-./=~%]+$")
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 1
 SCRYPT_MAXMEM = 64 * 1024 * 1024
+RESET_TTL = timedelta(minutes=30)
+RESET_INVALID = "Ссылка для сброса пароля недействительна или устарела"
 
 router = APIRouter(prefix="/auth")
 email_fails = RateLimiter(limit=8, window=15 * 60)
 ip_fails = RateLimiter(limit=30, window=15 * 60)
 ip_signups = RateLimiter(limit=10, window=60 * 60)
 password_fails = RateLimiter(limit=5, window=15 * 60)
+reset_ip_requests = RateLimiter(limit=5, window=60 * 60)
+reset_email_requests = RateLimiter(limit=3, window=60 * 60)
+reset_fails = RateLimiter(limit=10, window=15 * 60)
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -135,6 +144,7 @@ def config():
     return {
         "google_client_id": GOOGLE_CLIENT_ID or None,
         "password_login": not GOOGLE_CLIENT_ID,
+        "password_reset": mailer.ready and not GOOGLE_CLIENT_ID,
         "idle_minutes": int(SESSION_IDLE.total_seconds() // 60),
     }
 
@@ -243,8 +253,47 @@ def change_password(data: PasswordChange, token: str | None = Cookie(None, alias
     if contains_identity(data.new, user["email"], user.get("name") or ""):
         raise HTTPException(422, "Пароль не должен содержать email или имя")
     password_fails.reset(user_id)
-    db.set_password_hash(user_id, hash_password(data.new))
-    db.delete_other_sessions(user_id, token_hash(token))
+    db.change_password(user_id, hash_password(data.new), token_hash(token))
+
+@router.post("/password/forgot", status_code=204)
+def forgot_password(data: PasswordResetRequest, request: Request, background: BackgroundTasks):
+    _password_login_allowed()
+    if not mailer.ready:
+        raise HTTPException(503, "Восстановление пароля пока не настроено")
+    ip = _client_ip(request)
+    retry = max(reset_ip_requests.retry_after(ip), reset_email_requests.retry_after(data.email))
+    if retry:
+        raise _too_many(retry)
+    reset_ip_requests.hit(ip)
+    reset_email_requests.hit(data.email)
+    user = db.get_user_by_email(data.email)
+    if not user:
+        return
+    token = secrets.token_urlsafe(32)
+    now = _now()
+    db.create_password_reset(token_hash(token), user["id"], _iso(now), _iso(now + RESET_TTL))
+    background.add_task(mailer.send_password_reset, user["email"], token, data.lang, int(RESET_TTL.total_seconds() // 60))
+
+@router.post("/password/reset")
+def reset_password(data: PasswordReset, request: Request, response: Response):
+    _password_login_allowed()
+    ip = _client_ip(request)
+    retry = reset_fails.retry_after(ip)
+    if retry:
+        raise _too_many(retry)
+    hashed, now = token_hash(data.token), _iso(_now())
+    user = db.password_reset_user(hashed, now)
+    if not user:
+        reset_fails.hit(ip)
+        raise HTTPException(400, RESET_INVALID)
+    if contains_identity(data.password, user["email"], user.get("name") or ""):
+        raise HTTPException(422, "Пароль не должен содержать email или имя")
+    if not db.consume_password_reset(hashed, user["id"], now, hash_password(data.password)):
+        raise HTTPException(400, RESET_INVALID)
+    email_fails.reset(user["email"])
+    password_fails.reset(user["id"])
+    _start_session(request, response, user["id"])
+    return _public(db.get_user(user["id"]))
 
 @router.get("/sessions")
 def sessions(token: str | None = Cookie(None, alias=COOKIE)):
