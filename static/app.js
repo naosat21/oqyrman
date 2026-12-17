@@ -64,7 +64,7 @@ const api = {
   login: (d) => request('/auth/login', json('POST', d)),
   register: (d) => request('/auth/register', json('POST', d)),
   google: (credential) => request('/auth/google', json('POST', { credential })),
-  logout: () => request('/auth/logout', { method: 'POST' }),
+  logout: (keepPush) => request('/auth/logout' + (keepPush ? '?keep_push=true' : ''), { method: 'POST' }),
   list: () => request('/books'),
   create: (kind, blob, shelfId) => {
     const fd = imageForm(blob, kind);
@@ -72,18 +72,21 @@ const api = {
     return request('/books', { method: 'POST', body: fd });
   },
   putImage: (id, kind, blob) => request(`/books/${id}/images/${kind}`, { method: 'PUT', body: imageForm(blob) }),
-  patch: (id, d) => request('/books/' + id, json('PATCH', d)),
+  patch: (id, d) => mutate('PATCH', '/books/' + id, d, () => ({ ...books.find((b) => b.id === id), ...d })),
   shelves: () => request('/shelves'),
   addShelf: (name) => request('/shelves', json('POST', { name })),
-  renameShelf: (id, name) => request('/shelves/' + id, json('PATCH', { name })),
+  renameShelf: (id, name) => mutate('PATCH', '/shelves/' + id, { name }, () => ({ ...shelves.find((s) => s.id === id), name })),
   deleteShelf: (id) => request('/shelves/' + id, { method: 'DELETE' }),
-  layout: (d) => request('/shelves/layout', json('PUT', d)),
-  remove: (id) => request('/books/' + id, { method: 'DELETE' }),
+  layout: (d) => mutate('PUT', '/shelves/layout', d, () => null),
+  remove: (id) => mutate('DELETE', '/books/' + id, undefined, () => null),
   notes: (id) => request(`/books/${id}/notes`),
   allNotes: () => request('/notes'),
-  addNote: (id, d) => request(`/books/${id}/notes`, json('POST', d)),
-  patchNote: (id, d) => request('/notes/' + id, json('PATCH', d)),
-  deleteNote: (id) => request('/notes/' + id, { method: 'DELETE' }),
+  addNote: (id, d) => {
+    const body = { id: uuid(), ...d };
+    return mutate('POST', `/books/${id}/notes`, body, () => draftNote(id, body));
+  },
+  patchNote: (id, d) => mutate('PATCH', '/notes/' + id, d, () => ({ ...findNote(id), ...d, updated_at: new Date().toISOString() })),
+  deleteNote: (id) => mutate('DELETE', '/notes/' + id, undefined, () => null),
   updateMe: (d) => request('/auth/me', json('PATCH', d)),
   hallStats: () => request('/hall/stats?tz=' + new Date().getTimezoneOffset()),
   changePassword: (d) => request('/auth/password', json('POST', d)),
@@ -91,7 +94,203 @@ const api = {
   resetPassword: (d) => request('/auth/password/reset', json('POST', d)),
   sessions: () => request('/auth/sessions'),
   revokeSessions: () => request('/auth/sessions/revoke', { method: 'POST' }),
+  clubs: () => request('/clubs'),
+  createClub: (name) => request('/clubs', json('POST', { name })),
+  previewClub: (code) => request('/clubs/invite/' + code),
+  joinClub: (code) => request('/clubs/join', json('POST', { code })),
+  renameClub: (id, name) => request('/clubs/' + id, json('PATCH', { name })),
+  resetInvite: (id) => request(`/clubs/${id}/invite`, { method: 'POST' }),
+  clubMembers: (id) => request(`/clubs/${id}/members`),
+  removeMember: (id, userId) => request(`/clubs/${id}/members/${userId}`, { method: 'DELETE' }),
+  deleteClub: (id) => request('/clubs/' + id, { method: 'DELETE' }),
+  pushConfig: () => request('/push/config'),
+  pushSubscribe: (d) => request('/push/subscribe', json('POST', d)),
+  pushUnsubscribe: (endpoint) => request('/push/unsubscribe', json('POST', { endpoint })),
 };
+
+const uuid = () => crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'
+  .replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+
+const outboxStore = (() => {
+  let opened = null;
+  const open = () => (opened ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open('oqyrman', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('outbox', { keyPath: 'seq' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }));
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('outbox', mode);
+      const req = fn(tx.objectStore('outbox'));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  };
+  return {
+    all: () => run('readonly', (st) => st.getAll()),
+    put: (op) => run('readwrite', (st) => st.put({ seq: op.seq, user: op.user, method: op.method, url: op.url, body: op.body })),
+    del: (seq) => run('readwrite', (st) => st.delete(seq)),
+    clear: () => run('readwrite', (st) => st.clear()),
+  };
+})();
+
+const sync = { ops: [], busy: false, timer: 0, retry: 0, seq: 0 };
+const NOTE_URL = /^\/notes\/([0-9a-f-]{36})$/;
+const NOTES_OF = /^\/books\/([0-9a-f-]{36})\/notes$/;
+const BOOK_URL = /^\/books\/([0-9a-f-]{36})$/;
+const SHELF_URL = /^\/shelves\/([0-9a-f-]{36})$/;
+const isOffline = () => navigator.onLine === false;
+
+async function loadOutbox() {
+  try {
+    const all = await outboxStore.all();
+    const mine = all.filter((op) => op.user === me.id);
+    if (mine.length !== all.length) await outboxStore.clear().then(() => Promise.all(mine.map(outboxStore.put)));
+    sync.ops = mine;
+  } catch { sync.ops = []; }
+  renderNet();
+}
+
+function dropOps(pred) {
+  const drop = sync.ops.filter((op) => !op.inflight && pred(op));
+  if (!drop.length) return false;
+  sync.ops = sync.ops.filter((op) => !drop.includes(op));
+  drop.forEach((op) => outboxStore.del(op.seq).catch(() => {}));
+  return true;
+}
+
+async function queueOp(method, url, body) {
+  const ops = sync.ops.filter((op) => !op.inflight);
+  const noteId = url.match(NOTE_URL)?.[1];
+  const draft = noteId && ops.find((op) => op.method === 'POST' && op.body.id === noteId);
+  let target = null;
+  if (method === 'PATCH') {
+    target = draft || ops.find((op) => op.method === 'PATCH' && op.url === url);
+    if (target) Object.assign(target.body, body);
+  } else if (method === 'PUT') {
+    target = ops.find((op) => op.method === 'PUT' && op.url === url);
+    if (target) target.body = body;
+  } else if (method === 'DELETE') {
+    dropOps((op) => op.url === url || op === draft || op.url.startsWith(url + '/'));
+    if (draft) return;
+  }
+  if (!target) {
+    target = { seq: Date.now() * 1000 + (sync.seq++ % 1000), user: me.id, method, url, body };
+    sync.ops.push(target);
+  }
+  await outboxStore.put(target).catch(() => {});
+}
+
+async function mutate(method, url, body, optimistic) {
+  if (!sync.ops.length && !isOffline()) {
+    try {
+      return await request(url, body === undefined ? { method } : json(method, body));
+    } catch (err) {
+      if (err.status !== 0) throw err;
+    }
+  }
+  await queueOp(method, url, body);
+  renderNet();
+  scheduleFlush(0);
+  return optimistic();
+}
+
+function scheduleFlush(delay) {
+  clearTimeout(sync.timer);
+  sync.timer = setTimeout(flushOutbox, delay);
+}
+
+async function flushOutbox() {
+  if (sync.busy || !me || !sync.ops.length || isOffline()) return;
+  sync.busy = true;
+  renderNet();
+  let sent = 0, lost = 0, stalled = false;
+  try {
+    while (sync.ops.length && me) {
+      const op = sync.ops[0];
+      op.inflight = true;
+      try {
+        await request(op.url, op.body === undefined ? { method: op.method } : json(op.method, op.body));
+        sent++;
+      } catch (err) {
+        op.inflight = false;
+        if (err.status === 0 || err.status === 401 || err.status === 408 || err.status === 429 || err.status >= 500) {
+          stalled = true;
+          break;
+        }
+        if (!(op.method === 'DELETE' && err.status === 404)) lost++;
+      }
+      sync.ops.shift();
+      await outboxStore.del(op.seq).catch(() => {});
+    }
+  } finally {
+    sync.busy = false;
+  }
+  sync.retry = stalled ? Math.min(sync.retry + 1, 6) : 0;
+  if (stalled && !isOffline()) scheduleFlush(2000 * 2 ** sync.retry);
+  renderNet();
+  if (lost) {
+    toast(t('Часть изменений не удалось сохранить'), { ok: false });
+    loadLibrary();
+  } else if (sent && !sync.ops.length) toast(t('Изменения синхронизированы'));
+}
+
+function overlayNotes(list, bookId = null) {
+  if (!sync.ops.length) return list;
+  let out = [...list];
+  for (const op of sync.ops) {
+    const into = op.url.match(NOTES_OF)?.[1];
+    const id = op.url.match(NOTE_URL)?.[1];
+    if (op.method === 'POST' && into && (!bookId || into === bookId) && !out.some((n) => n.id === op.body.id)) out.unshift(draftNote(into, op.body));
+    else if (id && op.method === 'PATCH') out = out.map((n) => (n.id === id ? { ...n, ...op.body } : n));
+    else if (id && op.method === 'DELETE') out = out.filter((n) => n.id !== id);
+  }
+  return out;
+}
+
+function overlayLibrary() {
+  for (const op of sync.ops) {
+    const bookId = op.url.match(BOOK_URL)?.[1];
+    const shelfId = op.url.match(SHELF_URL)?.[1];
+    if (bookId && op.method === 'PATCH') { const b = books.find((x) => x.id === bookId); if (b) Object.assign(b, op.body); }
+    if (bookId && op.method === 'DELETE') books = books.filter((x) => x.id !== bookId);
+    if (shelfId && op.method === 'PATCH') { const sh = shelves.find((x) => x.id === shelfId); if (sh) Object.assign(sh, op.body); }
+    if (op.method === 'PUT' && op.url === '/shelves/layout') {
+      const order = op.body.shelves;
+      const rank = new Map(order.map((x, i) => [x.id, i]));
+      shelves.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+      const place = new Map(order.flatMap((x) => x.books.map((id, i) => [id, [x.id, rank.get(x.id) * 1e5 + i]])));
+      for (const b of books) if (place.has(b.id)) b.shelf_id = place.get(b.id)[0];
+      books.sort((a, b) => (place.get(a.id)?.[1] ?? 1e12) - (place.get(b.id)?.[1] ?? 1e12));
+    }
+  }
+}
+
+function draftNote(bookId, body) {
+  const now = new Date().toISOString();
+  return { page: null, kind: 'note', ...body, book_id: bookId, created_at: now, updated_at: now };
+}
+
+function findNote(id) {
+  return vw.notes?.find((n) => n.id === id) || allNotes.find((n) => n.id === id) || {};
+}
+
+function renderNet() {
+  const pill = $('#netPill');
+  if (!pill) return;
+  const offline = isOffline();
+  const pending = sync.ops.length;
+  pill.hidden = !me || (!offline && !pending);
+  pill.classList.toggle('busy', !offline);
+  $('span', pill).textContent = offline
+    ? (pending ? t('Нет сети · изменений ждут отправки: {n}', { n: pending }) : t('Нет сети · показаны сохранённые данные'))
+    : t('Синхронизация…');
+}
+
+addEventListener('online', () => { renderNet(); scheduleFlush(300); if (me && !hall.ws) hallConnect(); });
+addEventListener('offline', renderNet);
 
 function upsertBook(data) {
   const b = books.find((x) => x.id === data.id);
@@ -580,8 +779,14 @@ async function enterApp() {
   hide($('#auth'));
   show($('#app'));
   renderAvatars();
+  applyCase(me?.shelf_style);
+  await loadOutbox();
   await loadLibrary();
   hallConnect();
+  loadClubs();
+  syncPush();
+  scheduleFlush(500);
+  routeHash();
 }
 
 const CHARACTER_NAMES = { flame: 'Жалын', owl: 'Үкі', cat: 'Тоқаш', fox: 'Алтын', leopard: 'Барыс', leaf: 'Бүршік' };
@@ -614,7 +819,7 @@ function renderSearch() {
   list.innerHTML = hits.length
     ? hits.map((b) => `<li><button type="button" class="cell result" data-id="${esc(b.id)}">
         <img src="${esc(thumbOf(b).url)}" alt="" loading="lazy">
-        <span class="cell-label"><b>${esc(b.title || t('Без названия'))}</b><small>${esc([b.author, names.get(b.shelf_id)].filter(Boolean).join(' · '))}</small></span>
+        <span class="cell-label"><b>${esc(b.title || t('Без названия'))}</b><small>${esc([b.author, names.get(b.shelf_id), STATUS[b.status] && t(STATUS[b.status].label)].filter(Boolean).join(' · '))}</small></span>
         ${icon('chev')}</button></li>`).join('')
     : `<li class="search-empty">${icon('search')}<b>${esc(t('Ничего не найдено'))}</b><small>${esc(t('Попробуйте другое название или имя автора'))}</small></li>`;
 }
@@ -638,6 +843,61 @@ $('#searchResults').onclick = (e) => {
   if (book) openViewer(book);
 };
 const faceOf = (book) => (book.facing && book.images[book.facing] ? book.facing : book.images.spine ? 'spine' : 'cover');
+const STATUS = {
+  want: { label: 'Хочу прочитать', icon: 'bookmark' },
+  reading: { label: 'Читаю', icon: 'book-open' },
+  read: { label: 'Прочитано', icon: 'check' },
+};
+let statusFilter = '';
+const filtered = (book) => arranging || !statusFilter || book.status === statusFilter;
+const statusMark = (st) => (st === 'reading' ? '<span class="mark reading" aria-hidden="true"></span>'
+  : STATUS[st] ? `<span class="mark ${st}" aria-hidden="true">${icon(STATUS[st].icon)}</span>` : '');
+
+function renderStatusNav() {
+  const nav = $('#statusNav');
+  nav.hidden = !books.length;
+  if (statusFilter && !books.some((b) => b.status === statusFilter)) statusFilter = '';
+  const count = (st) => books.filter((b) => b.status === st).length;
+  nav.innerHTML = `<button class="chip${statusFilter ? '' : ' on'}" data-status="" aria-pressed="${!statusFilter}">${esc(t('Все'))}<b>${books.length}</b></button>`
+    + Object.entries(STATUS).map(([k, s]) => {
+      const n = count(k);
+      return `<button class="chip st-${k}${statusFilter === k ? ' on' : ''}" data-status="${k}" aria-pressed="${statusFilter === k}"${n ? '' : ' disabled'}>${icon(s.icon)}${esc(t(s.label))}<b>${n}</b></button>`;
+    }).join('');
+}
+$('#statusNav').onclick = (e) => {
+  const b = e.target.closest('[data-status]');
+  if (!b || b.disabled) return;
+  statusFilter = statusFilter === b.dataset.status ? '' : b.dataset.status;
+  haptic();
+  renderShelves();
+};
+
+function renderStatus() {
+  const st = vw.book?.status || '';
+  for (const b of $$('#statusSeg button')) {
+    const on = b.dataset.status === st;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+}
+$('#statusSeg').onclick = (e) => {
+  const b = e.target.closest('[data-status]');
+  const book = vw.book;
+  if (!b || !book) return;
+  const prev = book.status ?? null;
+  const next = prev === b.dataset.status ? null : b.dataset.status;
+  book.status = next;
+  renderStatus();
+  renderShelves();
+  haptic();
+  api.patch(book.id, { status: next }).catch((err) => {
+    book.status = prev;
+    if (vw.book === book) renderStatus();
+    renderShelves();
+    toast(err.message, { ok: false });
+  });
+};
+
 const thumbOf = (book) => book.images.cover || book.images.spine;
 const bookLabel = (b) => (b.title ? b.title + (b.author ? ', ' + b.author : '') : t('Книга без названия'));
 
@@ -665,6 +925,7 @@ function renderAll(dropId) {
 async function loadLibrary() {
   try {
     [books, shelves] = await Promise.all([api.list(), api.shelves()]);
+    overlayLibrary();
   } catch (err) {
     toast(err.message, { ok: false });
   }
@@ -698,6 +959,7 @@ function renderShelves(dropId) {
       + (untitled ? t(' · без названия {n}', { n: untitled }) : '')
     : t('Начните собирать библиотеку');
   renderShelfNav();
+  renderStatusNav();
 
   const H = shelfHeight();
   let dropped = null;
@@ -720,21 +982,27 @@ function renderShelves(dropId) {
       shelf.insertAdjacentHTML('beforeend', `<button class="shelf-hint" data-add="${s.id}">${icon(books.length ? 'arrange' : 'camera')}<span>${esc(t(books.length ? 'Перетащите сюда книгу или добавьте новую' : 'Нажмите «+» и сфотографируйте корешок, затем обложку.'))}</span></button>`);
     }
     for (const book of list) {
-      const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 16 : 0));
-      const outer = w + 2 + (face === 'cover' ? 16 : 0);
+      const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 22 : 0));
+      const depth = face === 'cover' ? Math.round(clamp(w * 0.085, 5, 12)) : 0;
+      const outer = w + 2 + (depth ? depth + 10 : 0);
       if (used > 0 && used + outer > rowWidth) { shelf = newBoard(); used = 0; }
       used += outer;
 
       const held = drag?.type === 'move' && drag.id === book.id ? drag.el : null;
       const btn = held || document.createElement('button');
-      btn.className = 'book ' + face;
+      btn.className = 'book ' + face + (filtered(book) ? '' : ' dim');
       btn.dataset.id = book.id;
       btn.style.width = w + 'px';
       btn.style.height = h + 'px';
-      btn.title = bookLabel(book);
-      btn.setAttribute('aria-label', bookLabel(book));
+      if (depth) btn.style.setProperty('--d', depth + 'px');
+      const label = bookLabel(book) + (book.status ? ' · ' + t(STATUS[book.status].label) : '');
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
       if (!held) {
-        btn.innerHTML = `<img src="${img.url}" alt="" loading="lazy" draggable="false">`
+        const side = book.images.spine || img;
+        btn.innerHTML = (depth ? `<span class="side" aria-hidden="true"><img src="${side.url}" alt="" loading="lazy" draggable="false"></span>` : '')
+          + `<img src="${img.url}" alt="" loading="lazy" draggable="false">`
+          + statusMark(book.status)
           + '<span class="foot" aria-hidden="true"></span><span class="grip" aria-hidden="true"></span>';
       }
       if (drag?.type === 'move' && drag.id === book.id) btn.classList.add('placeholder');
@@ -990,7 +1258,8 @@ async function shelfMenu(s) {
 }
 
 function menuItemHTML(it, k) {
-  const mark = it.tone ? `<span class="tile ${it.tone}">${icon(it.icon)}</span>` : icon(it.icon);
+  const mark = it.swatch ? `<span class="swatch" data-case="${it.swatch}" aria-hidden="true"><i></i></span>`
+    : it.tone ? `<span class="tile ${it.tone}">${icon(it.icon)}</span>` : icon(it.icon);
   const text = it.sub ? `<span><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></span>` : `<span>${esc(it.label)}</span>`;
   return `<button class="menu-item${it.danger ? ' danger' : ''}${it.on ? ' on' : ''}" data-k="${k}">${mark}${text}${it.on ? icon('check') : ''}</button>`;
 }
@@ -1017,12 +1286,13 @@ function choose(title, items, sub = '') {
 }
 let menuClose = null;
 
-function promptText(title, value, okLabel) {
+function promptText(title, value, okLabel, { placeholder = t('Например, «Прочитанное»'), max = 40 } = {}) {
   const dlg = $('#promptDlg'), input = $('#promptInput');
   $('#promptTitle').textContent = title;
   $('#promptOk').textContent = okLabel;
+  input.maxLength = max;
   input.value = value || '';
-  input.placeholder = t('Например, «Прочитанное»');
+  input.placeholder = placeholder;
   const count = () => { $('#promptCount').textContent = `${input.value.length} / ${input.maxLength}`; };
   input.oninput = count;
   count();
@@ -1034,7 +1304,7 @@ function promptText(title, value, okLabel) {
     $('#promptForm').onsubmit = (e) => {
       e.preventDefault();
       const v = input.value.replace(/\s+/g, ' ').trim();
-      if (v) done(v.slice(0, 40)); else input.focus();
+      if (v) done(v.slice(0, max)); else input.focus();
     };
     dlg.onclick = (e) => { if (e.target === dlg || e.target.closest('#promptCancel')) done(null); };
   });
@@ -1095,7 +1365,7 @@ function showView(name) {
   $('#notesView').hidden = name !== 'notes';
   $('#profileView').hidden = name !== 'profile';
   if (name === 'notes') { renderAllNotes(); loadAllNotes(); }
-  if (name === 'profile') renderProfile();
+  if (name === 'profile') { renderProfile(); renderPushRows(); }
   setTab(name);
   requestAnimationFrame(syncNavbar);
   if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); closeStickers(); setWalking(false); }
@@ -1175,7 +1445,7 @@ function closeOverlays() {
 }
 
 document.addEventListener('click', (e) => {
-  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet'].includes(e.target.id);
+  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet', 'clubSheet'].includes(e.target.id);
   if (e.target.closest('[data-close]') || backdrop) closeOverlays();
 });
 document.addEventListener('keydown', (e) => {
@@ -1184,6 +1454,7 @@ document.addEventListener('keydown', (e) => {
   if (menuClose) return menuClose();
   if (!$('#dialog').hidden) return $('#dlgCancel').click();
   if (!$('#pwSheet').hidden) return closePwSheet();
+  if (clubOpen) return closeClub();
   if (!$('#resetSheet').hidden) return closeReset();
   if (!$('#stickerTray').hidden) return closeStickers();
   if (readerOpen) return closeReader();
@@ -1589,6 +1860,7 @@ function openViewer(book, focusTitle = false) {
   $('#bAuthor').value = book.author;
   vw.saved = { title: book.title, author: book.author };
   renderInfoState();
+  renderStatus();
   renderFacing();
   renderSize();
   renderShelfPick();
@@ -1867,7 +2139,7 @@ async function loadNotes() {
   vw.notes = [];
   renderNotes();
   try {
-    const list = await api.notes(id);
+    const list = overlayNotes(await api.notes(id), id);
     if (vw.book?.id !== id) return;
     vw.notes = list;
     renderNotes();
@@ -1966,7 +2238,7 @@ let notesLoaded = false;
 async function loadAllNotes() {
   if (!notesLoaded) $('#allNotes').innerHTML = `<li class="notes-empty">${t('Загрузка…')}</li>`;
   try {
-    allNotes = await api.allNotes();
+    allNotes = overlayNotes(await api.allNotes());
     notesLoaded = true;
   } catch (err) {
     toast(err.message, { ok: false });
@@ -2132,13 +2404,42 @@ function renderCharPicker() {
     `<button data-char="${k}" class="${charOf(me.character) === k ? 'on' : ''}" aria-pressed="${charOf(me.character) === k}"><i class="av" data-char="${k}">${portrait(k)}</i><b>${esc(name)}</b><small>${esc(t(CHARACTER_KINDS[k]))}</small></button>`).join('');
 }
 
+const CASES = {
+  classic: { label: 'Классика', sub: 'Тёплое дерево в цвет темы' },
+  oak: { label: 'Светлый дуб', sub: 'Кремовая стена и светлые полки' },
+  walnut: { label: 'Орех', sub: 'Тёмное дерево и мягкий свет' },
+  white: { label: 'Минимализм', sub: 'Белые полки и светлая стена' },
+  loft: { label: 'Лофт', sub: 'Бетон и чёрный металл' },
+  library: { label: 'Библиотека', sub: 'Зелёные обои и красное дерево' },
+  brick: { label: 'Кирпичная стена', sub: 'Кирпич и сосновые доски' },
+};
+const caseOf = (k) => (k in CASES ? k : 'classic');
+function applyCase(k) {
+  $('#shelfView').dataset.case = caseOf(k);
+}
+$('#caseBtn').onclick = async () => {
+  haptic();
+  const current = caseOf(me?.shelf_style);
+  const pick = await choose(t('Оформление полок'), Object.entries(CASES).map(([value, c]) => ({
+    value, label: t(c.label), sub: t(c.sub), swatch: value, on: value === current,
+  })), t('Сохраняется в профиле и на всех ваших устройствах'));
+  if (!pick || pick === current) return;
+  applyCase(pick);
+  if (!(await saveProfile({ shelf_style: pick }))) applyCase(current);
+};
+
 async function saveProfile(data) {
   try {
     me = await api.updateMe(data);
     renderAvatars();
     $('#profileName').textContent = me.name || t('Читатель');
     renderCharPicker();
-  } catch (err) { toast(err.message, { ok: false }); }
+    renderPushRows();
+    return true;
+  } catch (err) {
+    toast(err.message, { ok: false });
+    return false;
+  }
 }
 
 $('#charPicker').onclick = (e) => {
@@ -2157,20 +2458,24 @@ $('#profileNameInput').addEventListener('input', () => {
   }, 700);
 });
 
-async function signOut(notice) {
+async function signOut(notice, { idle = false } = {}) {
   if (!me) return;
-  try { await api.logout(); } catch {}
+  if (!idle) await dropPush();
+  try { await api.logout(idle); } catch {}
   hallDisconnect();
   books = [];
+  clubs = [];
   cancelSearch();
   showView('shelf');
-  await clearImageCache();
+  await clearUserData(!idle);
   await showAuth();
   if (notice) toast(notice, { ok: false });
 }
 
 $('#logoutBtn').onclick = async () => {
-  const ok = await choose(t('Выйти из аккаунта?'), [{ value: true, label: t('Выйти'), icon: 'logout', danger: true }]);
+  const pending = sync.ops.length;
+  const ok = await choose(t('Выйти из аккаунта?'), [{ value: true, label: t('Выйти'), icon: 'logout', danger: true }],
+    pending ? t('Не отправлено изменений: {n}. После выхода они будут потеряны.', { n: pending }) : '');
   if (ok) signOut();
 };
 
@@ -2185,12 +2490,12 @@ function checkIdle() {
   const now = Date.now();
   const reading = Boolean(hall.me);
   if (!reading && now - idle.lastInput >= idle.limit) {
-    signOut(t('Сессия завершена из-за бездействия'));
+    signOut(t('Сессия завершена из-за бездействия'), { idle: true });
     return;
   }
   if (now - idle.lastPing >= IDLE_PING && (reading || idle.lastInput > idle.lastPing)) {
     idle.lastPing = now;
-    api.me().catch((e) => { if (e.status === 401) signOut(t('Сессия завершена из-за бездействия')); });
+    api.me().catch((e) => { if (e.status === 401) signOut(t('Сессия завершена из-за бездействия'), { idle: true }); });
   }
 }
 
@@ -2203,21 +2508,21 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') checkIdle();
 });
 
-async function clearImageCache() {
-  if (!('caches' in window)) return;
-  for (const name of await caches.keys()) {
-    if (name.startsWith('opencv')) continue;
-    const cache = await caches.open(name);
-    for (const req of await cache.keys()) {
-      if (new URL(req.url).pathname.startsWith('/uploads/')) await cache.delete(req);
-    }
+async function clearUserData(dropOutbox) {
+  if (dropOutbox) {
+    sync.ops = [];
+    await outboxStore.clear().catch(() => {});
   }
+  renderNet();
+  if (!('caches' in window)) return;
+  await Promise.all(['oqyrman-data', 'oqyrman-media'].map((name) => caches.delete(name)));
 }
 
 const hall = {
   ws: null, ready: false, retry: 0, timer: 0, skew: 0,
-  seats: 12, durations: [15, 30, 60], rooms: [0], room: 0,
+  seats: 30, durations: [15, 30, 60], rooms: [0], room: 0, club: null, want: undefined,
   readers: new Map(), walkers: new Map(), me: null, minutes: 30, bookId: null, finished: [],
+  seat: null, zone: '', moving: false,
 };
 
 function hallConnect() {
@@ -2254,6 +2559,8 @@ function hallDisconnect() {
   hall.ws = null;
   hall.ready = false;
   hall.me = null;
+  hall.club = null;
+  hall.room = 0;
   hall.readers.clear();
   hall.walkers.clear();
   hall.finished = [];
@@ -2282,12 +2589,14 @@ function onHallMessage(m) {
       hall.skew = m.now - Date.now();
       hall.seats = m.seats;
       hall.durations = m.durations;
-      hall.rooms = m.rooms;
       setHallMe(m.me);
       if (walking) flushWalk(true);
+      if (hall.want !== undefined && !m.me) enterSpace(hall.want);
+      hall.want = undefined;
       break;
     case 'room':
       hall.skew = m.now - Date.now();
+      hall.club = m.club ?? null;
       hall.room = m.room;
       hall.rooms = m.rooms;
       hall.seats = m.seats;
@@ -2297,13 +2606,13 @@ function onHallMessage(m) {
       renderRoom();
       break;
     case 'walk':
-      if (m.room !== hall.room) break;
+      if (!here(m)) break;
       hall.walkers.set(m.id, m);
       hall3d?.walker(m);
       renderRoomTabs();
       break;
     case 'unwalk':
-      if (m.room !== hall.room) break;
+      if (!here(m)) break;
       hall.walkers.delete(m.id);
       hall3d?.unwalk(m.id);
       renderRoomTabs();
@@ -2315,11 +2624,11 @@ function onHallMessage(m) {
       }
       break;
     case 'sticker':
-      if (m.room === hall.room && STICKERS[m.sticker]) hall3d?.sticker(m.id, stickerHTML(m.sticker, esc(t(STICKERS[m.sticker].label))));
+      if (here(m) && STICKERS[m.sticker]) hall3d?.sticker(m.id, stickerHTML(m.sticker, esc(t(STICKERS[m.sticker].label))));
       break;
     case 'strolling': {
       const r = hall.readers.get(m.id);
-      if (r && m.room === hall.room) {
+      if (r && here(m)) {
         Object.assign(r, { strolling: m.strolling, ends_at: m.ends_at, paused_at: m.paused_at });
         renderRoom();
       }
@@ -2327,22 +2636,37 @@ function onHallMessage(m) {
       break;
     }
     case 'join':
-      if (m.room !== hall.room) break;
+      if (!here(m)) break;
       hall.readers.set(m.reader.id, m.reader);
       renderRoom();
       break;
+    case 'moved': {
+      const r = hall.readers.get(m.id);
+      if (r && here(m)) {
+        r.seat = m.seat;
+        renderRoom();
+      }
+      break;
+    }
     case 'leave':
-      if (m.room === hall.room) leaveSeat(m.id);
+      if (here(m)) leaveSeat(m.id);
       if (readerOpen === m.id) closeReader();
       break;
     case 'presence': {
       const r = hall.readers.get(m.id);
-      if (r && m.room === hall.room) { r.online = m.online; renderRoom(); }
+      if (r && here(m)) { r.online = m.online; renderRoom(); }
       if (readerOpen === m.id) renderReader();
       break;
     }
     case 'rooms':
+      if ((m.club ?? null) !== hall.club) break;
       hall.rooms = m.rooms;
+      renderRoomTabs();
+      break;
+    case 'club_gone':
+      clubs = clubs.filter((c) => c.id !== m.club);
+      if (clubOpen === m.club) closeClub();
+      toast(t('Клуб больше недоступен'), { ok: false });
       renderRoomTabs();
       break;
     case 'me':
@@ -2390,12 +2714,41 @@ function renderHallStatus() {
   if (view === 'hall') renderHallPanel();
 }
 
+const here = (m) => m.room === hall.room && (m.club ?? null) === hall.club;
+
+function enterSpace(club) {
+  if (club && !clubs.some((c) => c.id === club)) return;
+  if ((club ?? null) === hall.club && hall.room === 0) return;
+  if (!hall.ready) { hall.want = club ?? null; return; }
+  hallSend({ type: 'view', room: 0, club: club ?? null });
+}
+
+function renderSpaceTabs() {
+  const nav = $('#spaceTabs');
+  const chip = (id, label, extra = '') => `<button class="chip${(id || null) === hall.club ? ' on' : ''}" data-space="${id}">${extra}<span>${esc(label)}</span></button>`;
+  const current = clubs.find((c) => c.id === hall.club);
+  nav.innerHTML = chip('', t('Общий зал'), icon('hall'))
+    + clubs.map((c) => chip(c.id, c.name, icon('users'))).join('');
+  $('#clubManage').hidden = !current;
+  if (current) $('#clubManage').setAttribute('aria-label', t('Клуб «{name}»', { name: current.name }));
+}
+
+$('#spaceTabs').onclick = async (e) => {
+  const b = e.target.closest('[data-space]');
+  if (!b) return;
+  haptic();
+  enterSpace(b.dataset.space || null);
+};
+$('#clubAdd').onclick = () => { haptic(); clubMenu(); };
+$('#clubManage').onclick = () => hall.club && openClub(hall.club);
+
 function renderRoomTabs() {
+  renderSpaceTabs();
   const total = hall.rooms.reduce((a, n) => a + n, 0);
   const strolling = hall.walkers.size + (walking ? 1 : 0);
   $('#hallSub').textContent = (total
     ? t('Сейчас в зале: {n} {readers}', { n: total, readers: plural(total, 'читатель', 'читателя', 'читателей') })
-    : t('Пока никого. Займите первое кресло'))
+    : t('Пока никого. Займите первое место'))
     + (strolling ? ' · ' + t('гуляют: {n}', { n: strolling }) : '');
   const tabs = $('#roomTabs');
   tabs.hidden = hall.rooms.length < 2;
@@ -2405,10 +2758,123 @@ function renderRoomTabs() {
 
 $('#roomTabs').onclick = (e) => {
   const b = e.target.closest('[data-room]');
-  if (b && +b.dataset.room !== hall.room) hallSend({ type: 'view', room: +b.dataset.room });
+  if (b && +b.dataset.room !== hall.room) hallSend({ type: 'view', room: +b.dataset.room, club: hall.club });
 };
 
-let hall3d = null, hall3dLoading = false;
+let hall3d = null, hall3dLoading = false, seatKinds = [];
+const ZONES = {
+  table: 'За столом',
+  sofa: 'Диван',
+  armchair: 'Кресло',
+  pouf: 'Пуф',
+  garden: 'Сад',
+};
+const seatTaken = () => new Set([...hall.readers.values()].map((r) => r.seat));
+function freeSeats(zone = '') {
+  const taken = seatTaken();
+  const out = [];
+  for (let i = 0; i < Math.min(hall.seats || 0, seatKinds.length); i++) {
+    if (!taken.has(i) && (!zone || seatKinds[i] === zone)) out.push(i);
+  }
+  return out;
+}
+const seatLabel = (room, i) => t('Зал {room} · место {seat}', { room: room + 1, seat: i + 1 }) + (ZONES[seatKinds[i]] ? ' · ' + t(ZONES[seatKinds[i]]) : '');
+const seatName = (i) => seatLabel(hall.room, i);
+
+function syncSeatMarks() {
+  if (!hall3d) return;
+  const roaming = walking && hall.me && here(hall.me);
+  const choosing = view === 'hall' && hall.ready && (!hall.me || roaming || (hall.moving && here(hall.me)));
+  if (!choosing) return hall3d.seats(null);
+  const free = freeSeats(hall.moving || walking ? '' : hall.zone);
+  if (roaming) free.push(hall.me.seat);
+  if (hall.seat != null && !free.includes(hall.seat)) {
+    hall.seat = null;
+    renderSeatNote();
+  }
+  hall3d.seats(free, hall.seat);
+}
+
+function nearSeat(i) {
+  hall.near = i;
+  renderSitHere();
+}
+
+function renderSitHere() {
+  const b = $('#sitHere');
+  const i = hall.near;
+  b.hidden = !walking || i == null;
+  if (b.hidden) return;
+  const own = hall.me && hall.me.seat === i;
+  b.querySelector('span').textContent = own ? t('Вернуться на место') : t('Сесть: {place}', { place: t(ZONES[seatKinds[i]] || 'Место') });
+}
+
+function sitAt(i) {
+  if (i == null) return;
+  haptic();
+  if (hall.me) {
+    hall.moving = false;
+    if (i !== hall.me.seat) hallSend({ type: 'move', seat: i });
+    setWalking(false);
+    return;
+  }
+  if (!books.length) return toast(t('Сначала добавьте книгу на полку, потом выберите её здесь.'), { ok: false });
+  if (!books.some((b) => b.id === hall.bookId)) hall.bookId = books[0].id;
+  hall.seat = i;
+  if (hallSend({ type: 'sit', book_id: hall.bookId, minutes: hall.minutes, seat: i })) hall.seat = null;
+}
+
+$('#sitHere').onclick = () => sitAt(hall.near);
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyE' || !walking || hall.near == null || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+  sitAt(hall.near);
+});
+
+function pickSeat(i) {
+  haptic();
+  if (walking && hall3d?.walkToSeat(i)) {
+    if (!hall.me) {
+      hall.seat = i;
+      renderSeatZones();
+      syncSeatMarks();
+    }
+    return;
+  }
+  if (hall.moving && hall.me) {
+    hall.moving = false;
+    if (i !== hall.me.seat) hallSend({ type: 'move', seat: i });
+    renderHallPanel();
+    return syncSeatMarks();
+  }
+  if (hall.me) return;
+  hall.seat = hall.seat === i ? null : i;
+  if (hall.seat != null) hall.zone = seatKinds[i] || '';
+  renderSeatZones();
+  syncSeatMarks();
+}
+
+function renderSeatNote() {
+  const note = $('#seatNote');
+  if (!note) return;
+  note.textContent = hall.seat != null
+    ? t('Выбрано: {seat}', { seat: seatName(hall.seat) })
+    : t(hall3d ? 'Нажмите на подсвеченное место в зале или сядьте на любое свободное' : 'Сядем на любое свободное место');
+}
+
+function renderSeatZones() {
+  const box = $('#seatZones');
+  if (!box) return;
+  const zones = Object.keys(ZONES).filter((k) => seatKinds.includes(k));
+  box.hidden = !zones.length;
+  box.innerHTML = `<button type="button" class="chip${hall.zone ? '' : ' on'}" data-zone="" aria-pressed="${!hall.zone}">${esc(t('Любое'))}<b>${freeSeats().length}</b></button>`
+    + zones.map((k) => {
+      const n = freeSeats(k).length;
+      return `<button type="button" class="chip${hall.zone === k ? ' on' : ''}" data-zone="${k}" aria-pressed="${hall.zone === k}"${n ? '' : ' disabled'}>${esc(t(ZONES[k]))}<b>${n}</b></button>`;
+    }).join('');
+  renderSeatNote();
+}
 function hallFallback() {
   $('.room').classList.remove('is-loading');
   $('.room').classList.add('is-failed');
@@ -2418,7 +2884,8 @@ function ensureHall3D() {
   if (!window.WebGLRenderingContext) return hallFallback();
   hall3dLoading = true;
   import('/hall3d.js').then((m) => {
-    hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader, onMove: queueWalk });
+    seatKinds = m.SEAT_KINDS || [];
+    hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader, onMove: queueWalk, onSeat: pickSeat, onNear: nearSeat, onArrive: sitAt });
     if (!hall3d) return hallFallback();
     $('#hall3d').hidden = false;
     $('.room').classList.replace('is-loading', 'is-3d');
@@ -2445,6 +2912,7 @@ function applySeason() {
   const label = `${t('Сезон зала')}: ${t(SEASONS[shown].label)}`;
   b.title = label;
   b.setAttribute('aria-label', label);
+  b.querySelector('span').textContent = t(SEASONS[shown].label);
   b.querySelector('use').setAttribute('href', `#i-${SEASONS[shown].icon}`);
 }
 $('#hallSeason').onclick = async () => {
@@ -2472,14 +2940,20 @@ function renderWalkUI() {
   const label = t(walking ? 'Закончить прогулку' : 'Прогуляться по залу');
   b.setAttribute('aria-label', label);
   b.title = label;
+  b.querySelector('span').textContent = t(walking ? 'Завершить' : 'Гулять');
+  $('#hallReset').hidden = walking;
+  $('#hallRun').hidden = !walking;
+  if (!walking) setRun(false);
+  renderSitHere();
+  syncSeatMarks();
   $('.h3-hint').textContent = t(walking
-    ? (touchUI ? 'Джойстик — идти · нажмите на пол · погладьте кота' : 'WASD или стрелки — идти, Shift — бегом · нажмите на пол')
+    ? (touchUI ? 'Палец слева — идти, справа — осмотреться · нажмите на место, чтобы сесть' : 'WASD — идти, Shift — бегом, E — сесть · нажмите на место в зале')
     : 'Потяните, чтобы осмотреться · нажмите на читателя');
 }
 
 function setWalking(on, notify = true) {
   if (on === walking) return;
-  if (on && hall.me && hall.me.room !== hall.room) return toast(t('Вернитесь в свой зал, чтобы размяться'), { ok: false });
+  if (on && hall.me && !here(hall.me)) return toast(t('Вернитесь в свой зал, чтобы размяться'), { ok: false });
   if (on && !hall3d) return;
   walking = on;
   clearTimeout(walkTimer);
@@ -2517,6 +2991,14 @@ function flushWalk(force = false) {
 }
 
 $('#hallWalk').onclick = () => { haptic(); setWalking(!walking); };
+
+function setRun(on) {
+  const b = $('#hallRun');
+  on = Boolean(hall3d?.setRun(on));
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-pressed', String(on));
+}
+$('#hallRun').onclick = () => { haptic(); setRun($('#hallRun').getAttribute('aria-pressed') !== 'true'); };
 
 let stickerAt = 0;
 const STICKER_COOLDOWN = 2000;
@@ -2609,6 +3091,7 @@ function setHallFull(on) {
   const label = t(on ? 'Свернуть' : 'На весь экран');
   $('#hallFull').setAttribute('aria-label', label);
   $('#hallFull').title = label;
+  $('#hallFull span').textContent = t(on ? 'Свернуть' : 'Экран');
   $('#hallFull use').setAttribute('href', on ? '#i-shrink' : '#i-expand');
   if (on) {
     const request = room.requestFullscreen || room.webkitRequestFullscreen;
@@ -2633,8 +3116,10 @@ function renderRoom() {
       });
     hall3d.sync(list, hall.room);
     hall3d.walkers([...hall.walkers.values()]);
+    syncSeatMarks();
   }
   renderRoomTabs();
+  renderSeatZones();
   tickHall();
 }
 
@@ -2649,21 +3134,45 @@ function renderHallPanel() {
   const panel = $('#hallPanel');
   if (hall.me) {
     const r = hall.me;
+    const book = books.find((x) => x.id === r.book_id);
+    const cover = book && thumbOf(book);
     panel.innerHTML = `
-      <div class="my-session">
-        <div class="ring" id="myRing"><div><b id="myLeft"></b><small>${t(r.paused_at ? 'пауза' : 'осталось')}</small></div></div>
-        <div>
-          <small>${t('Вы читаете')}</small>
-          <b class="title">${esc(r.book)}</b>
-          <span>${t('Зал {room} · кресло {seat} · {min} мин', { room: r.room + 1, seat: r.seat + 1, min: r.minutes })}</span>
-          <span id="myCheers" class="my-cheers">${r.cheers ? esc(t('Поддержали: {n}', { n: r.cheers })) : ''}</span>
+      <div class="session${r.paused_at ? ' paused' : ''}">
+        <div class="session-top">
+          ${cover ? `<img class="session-cover" src="${esc(cover.url)}" alt="">` : `<span class="session-cover blank">${icon('shelf')}</span>`}
+          <div class="session-info">
+            <small>${esc(t('Вы читаете'))}</small>
+            <b class="title">${esc(t(r.book))}</b>
+            <span>${esc(seatLabel(r.room, r.seat))}</span>
+          </div>
         </div>
-      </div>
-      ${walking ? `<p class="my-stroll">${icon('walk')}${esc(t('Вы разминаетесь — таймер на паузе до 10 минут, кресло ждёт вас'))}</p><button id="backSeat" class="btn primary">${t('Вернуться в кресло')}</button>` : ''}
-      <button id="standBtn" class="btn danger-ghost">${t('Встать из кресла')}</button>`;
+        <div class="session-clock">
+          <div class="session-time"><b id="myLeft"></b><small>${esc(t('осталось'))}</small></div>
+          <span id="myPhase" class="session-phase"><i></i><span></span></span>
+        </div>
+        <div id="myBar" class="session-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${r.minutes}" aria-label="${esc(t('Прогресс чтения'))}"><i></i></div>
+        <div class="session-meta"><span id="myDone"></span><span id="myCheers" class="my-cheers">${r.cheers ? esc(t('Поддержали: {n}', { n: r.cheers })) : ''}</span></div>
+        ${walking ? `<p class="my-stroll">${icon('walk')}${esc(t('Вы разминаетесь — таймер на паузе до 10 минут, место ждёт вас'))}</p>` : ''}
+        ${hall.moving ? `<p class="my-stroll">${icon('hall')}${esc(t('Выберите подсвеченное свободное место в зале'))}</p>` : ''}
+        <div class="session-actions">
+          ${walking ? `<button id="backSeat" type="button" class="btn primary">${icon('hall')}${esc(t('Вернуться на место'))}</button>` : ''}
+          ${!walking && seatKinds.length && here(r) ? `<button id="moveSeat" type="button" class="btn">${icon('arrange')}${esc(t(hall.moving ? 'Отмена' : 'Пересесть'))}</button>` : ''}
+          <button id="standBtn" type="button" class="btn danger-ghost">${esc(t('Встать с места'))}</button>
+        </div>
+      </div>`;
     if (walking) $('#backSeat').onclick = () => { haptic(); setWalking(false); };
+    $('#moveSeat')?.addEventListener('click', () => {
+      haptic();
+      hall.moving = !hall.moving;
+      if (hall.moving && !freeSeats().length) {
+        hall.moving = false;
+        toast(t('Свободных мест нет'), { ok: false });
+      }
+      renderHallPanel();
+      syncSeatMarks();
+    });
     $('#standBtn').onclick = async () => {
-      if (await ask(t('Встать из кресла?'), t('Сессия закончится раньше времени и не будет засчитана.'), t('Встать'))) hallSend({ type: 'leave' });
+      if (await ask(t('Встать с места?'), t('Сессия закончится раньше времени и не будет засчитана.'), t('Встать'))) hallSend({ type: 'leave' });
     };
     return tickHall();
   }
@@ -2683,6 +3192,10 @@ function renderHallPanel() {
       <button class="pick${b.id === hall.bookId ? ' on' : ''}" data-id="${b.id}">
         <img src="${thumbOf(b).url}" alt="" loading="lazy"><span>${esc(b.title || t('Без названия'))}</span>
       </button>`).join('')}</div>
+    <div class="seat-pick">
+      <div class="seat-head"><b>${esc(t('Место'))}</b><small id="seatNote"></small></div>
+      <div class="chips seat-zones" id="seatZones"></div>
+    </div>
     <div class="hall-go">
       <div class="seg" id="durSeg">${hall.durations.map((d) =>
         `<button data-min="${d}" class="${d === hall.minutes ? 'on' : ''}">${t('{n} мин', { n: d })}</button>`).join('')}</div>
@@ -2700,8 +3213,29 @@ function renderHallPanel() {
     hall.minutes = +b.dataset.min;
     $$('#durSeg button').forEach((x) => x.classList.toggle('on', x === b));
   };
+  $('#seatZones').onclick = (e) => {
+    const b = e.target.closest('[data-zone]');
+    if (!b || b.disabled) return;
+    haptic();
+    hall.zone = b.dataset.zone;
+    hall.seat = null;
+    const first = freeSeats(hall.zone)[0];
+    if (hall.zone && first != null) hall3d?.lookAtSeat(first);
+    else hall3d?.reset();
+    renderSeatZones();
+    syncSeatMarks();
+  };
+  renderSeatZones();
+  syncSeatMarks();
   $('#readBtn').onclick = () => {
-    if (hallSend({ type: 'sit', book_id: hall.bookId, minutes: hall.minutes })) haptic();
+    const pool = freeSeats(hall.zone);
+    const seat = hall.seat ?? (hall.zone && pool.length ? pool[Math.floor(Math.random() * pool.length)] : null);
+    const msg = { type: 'sit', book_id: hall.bookId, minutes: hall.minutes };
+    if (seat != null) msg.seat = seat;
+    if (hallSend(msg)) {
+      haptic();
+      hall.seat = null;
+    }
   };
 }
 
@@ -2712,9 +3246,16 @@ function tickHall() {
   const now = nowServer();
   for (const t of $$('#hallLabels time')) t.textContent = leftText(+t.dataset.ends - now);
   if (hall.me && $('#myLeft')) {
-    const left = leftOf(hall.me, now);
+    const r = hall.me, total = r.minutes * 60000, left = clamp(leftOf(r, now), 0, total);
+    const done = Math.floor((total - left) / 60000);
     $('#myLeft').textContent = leftText(left, true);
-    $('#myRing').style.setProperty('--p', String(1 - Math.max(0, left) / (hall.me.minutes * 60000)));
+    $('#myBar').style.setProperty('--p', String(1 - left / total));
+    $('#myBar').setAttribute('aria-valuenow', String(done));
+    $('#myDone').textContent = t('{done} из {total} мин', { done, total: r.minutes });
+    $('#myPhase span').textContent = r.paused_at
+      ? t('Пауза · ещё {time}', { time: leftText(Math.max(0, PAUSE_LIMIT - (now - r.paused_at)), true) })
+      : t('Идёт чтение');
+    $('.session').classList.toggle('paused', Boolean(r.paused_at));
   }
   tickReader(now);
 }
@@ -2752,7 +3293,7 @@ function renderReader() {
       <i class="av" data-char="${charOf(r.character)}">${portrait(r.character)}</i>
       <div>
         <span class="status${r.online ? ' on' : ''}">${esc(t(r.strolling ? 'Разминается' : r.online ? 'Читает сейчас' : 'Дремлет'))}</span>
-        <small>${esc(t('Зал {room} · кресло {seat}', { room: r.room + 1, seat: r.seat + 1 }))}</small>
+        <small>${esc(seatLabel(r.room, r.seat))}</small>
       </div>
     </div>
     <div class="group">
@@ -2800,12 +3341,12 @@ $('#readerSheet').onclick = (e) => {
   if (e.target.closest('#readerX')) return closeReader();
   if (e.target.id !== 'readerSheet') return;
   closeReader();
-  document.elementFromPoint(e.clientX, e.clientY)?.closest('.h3-tools button, .tabbar button, #roomTabs button, .top-actions button')?.click();
+  document.elementFromPoint(e.clientX, e.clientY)?.closest('.h3-dock button, .tabbar button, #roomTabs button, .top-actions button')?.click();
 };
 swipeToClose($('.reader-sheet'), closeReader);
 
 function onReaction(m) {
-  if (m.room !== hall.room) return;
+  if (!here(m)) return;
   const r = hall.readers.get(m.id);
   if (r) r.cheers = m.cheers;
   if (hall.me?.id === m.id) {
@@ -2883,7 +3424,7 @@ function showFinished() {
   setHallFull(false);
   $('#finishChar').dataset.char = charOf(me.character);
   $('#finishChar').innerHTML = portrait(me.character);
-  $('#finishText').textContent = t('{min} минут с книгой «{book}». Персонаж встал из кресла.', { min: f.minutes, book: t(f.book) });
+  $('#finishText').textContent = t('{min} минут с книгой «{book}». Персонаж встал с места.', { min: f.minutes, book: t(f.book) });
   $('#finishStreak').innerHTML = icon('flame') + esc(t('Серия: {n} {days}', { n: f.streak, days: plural(f.streak, 'день', 'дня', 'дней') }));
   $('#finishCheers').hidden = !f.cheers;
   $('#finishCheers').textContent = f.cheers ? t('Вас поддержали {n} {times} 👏', { n: f.cheers, times: plural(f.cheers, 'раз', 'раза', 'раз') }) : '';
@@ -2917,6 +3458,320 @@ window.addEventListener('resize', () => {
 });
 
 applyTheme(localStorage.getItem('theme') || 'auto');
+let clubs = [];
+let clubOpen = null;
+const INVITE_RE = /^[A-Za-z0-9_-]{16}$/;
+const CLUB_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+async function loadClubs() {
+  try {
+    clubs = await api.clubs();
+  } catch { return; }
+  if (hall.club && !clubs.some((c) => c.id === hall.club)) enterSpace(null);
+  renderRoomTabs();
+  if (clubOpen) renderClub();
+}
+
+const clubMembersText = (n) => t('Участников: {n}', { n });
+const inviteLink = (club) => `${location.origin}/#join=${club.invite}`;
+
+async function clubMenu() {
+  const act = await choose(t('Клубы'), [
+    { value: 'create', icon: 'plus', tone: 'green', label: t('Создать клуб'), sub: t('Отдельный зал для класса или книжного клуба') },
+    { value: 'join', icon: 'link', tone: 'teal', label: t('Вступить по ссылке'), sub: t('Вставьте ссылку-приглашение') },
+  ]);
+  if (act === 'create') {
+    const name = await promptText(t('Название клуба'), '', t('Создать'), { placeholder: t('Например, Книжный клуб 10 «А»') });
+    if (!name) return;
+    try {
+      const club = await api.createClub(name);
+      clubs.push(club);
+      enterSpace(club.id);
+      openClub(club.id);
+      toast(t('Клуб создан'));
+    } catch (err) { toast(err.message, { ok: false }); }
+  }
+  if (act === 'join') {
+    const text = await promptText(t('Ссылка-приглашение'), '', t('Продолжить'), { placeholder: 'https://…/#join=…', max: 300 });
+    const code = text?.match(/([A-Za-z0-9_-]{16})\s*$/)?.[1];
+    if (text && !code) return toast(t('Ссылка-приглашение недействительна'), { ok: false });
+    if (code) joinFlow(code);
+  }
+}
+
+async function joinFlow(code) {
+  try {
+    const club = await api.previewClub(code);
+    if (!club.joined) {
+      const ok = await ask(t('Вступить в клуб «{name}»?', { name: club.name }), t('Участники клуба читают в отдельном зале и видят друг друга. {members}.', { members: clubMembersText(club.members) }), t('Вступить'));
+      if (!ok) return;
+      await api.joinClub(code);
+      toast(t('Вы вступили в клуб «{name}»', { name: club.name }));
+    }
+    await loadClubs();
+    showView('hall');
+    enterSpace(club.id);
+  } catch (err) { toast(err.message, { ok: false }); }
+}
+
+async function openClub(id) {
+  clubOpen = id;
+  $('#clubMembers').innerHTML = '';
+  renderClub();
+  show($('#clubSheet'));
+  try {
+    const list = await api.clubMembers(id);
+    if (clubOpen === id) renderMembers(list);
+  } catch (err) {
+    if (err.status === 404) { closeClub(); loadClubs(); }
+    toast(err.message, { ok: false });
+  }
+}
+
+function closeClub() {
+  clubOpen = null;
+  hide($('#clubSheet'));
+}
+
+function renderClub() {
+  const club = clubs.find((c) => c.id === clubOpen);
+  if (!club) return closeClub();
+  const owner = club.role === 'owner';
+  $('#clubTitle').textContent = club.name;
+  $('#clubSub').textContent = `${t(owner ? 'Вы владелец' : 'Вы участник')} · ${clubMembersText(club.members)}`;
+  $('#clubInvite').hidden = !owner;
+  if (owner) $('#clubLink').value = inviteLink(club);
+  const row = (act, ic, tone, label, danger = false) =>
+    `<button type="button" class="cell${danger ? ' danger' : ''}" data-act="${act}"><span class="tile ${tone}">${icon(ic)}</span><span class="cell-label">${esc(label)}</span></button>`;
+  $('#clubActions').innerHTML = owner
+    ? row('rename', 'edit', 'blue', t('Переименовать')) + row('reset', 'retake', 'indigo', t('Создать новую ссылку')) + row('delete', 'trash', 'red', t('Удалить клуб'), true)
+    : row('leave', 'logout', 'red', t('Выйти из клуба'), true);
+}
+
+function renderMembers(list) {
+  const club = clubs.find((c) => c.id === clubOpen);
+  const owner = club?.role === 'owner';
+  $('#clubMembers').innerHTML = list.map((m) => `<li class="cell member">
+    <span class="avatar mini" data-char="${charOf(m.character)}">${portrait(m.character)}</span>
+    <span class="cell-label">${esc(m.name || t('Читатель'))}${m.id === me.id ? ` <small>${esc(t('Вы'))}</small>` : ''}</span>
+    ${m.role === 'owner' ? `<span class="cell-value">${esc(t('Владелец'))}</span>` : ''}
+    ${owner && m.role !== 'owner' ? `<button type="button" class="icon-btn" data-remove="${m.id}" data-name="${esc(m.name || t('Читатель'))}" aria-label="${esc(t('Исключить из клуба'))}">${icon('close')}</button>` : ''}
+  </li>`).join('');
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const input = $('#clubLink');
+    input.select();
+    return document.execCommand?.('copy') ?? false;
+  }
+}
+
+$('#clubClose').onclick = closeClub;
+$('#clubSheet').addEventListener('click', (e) => { if (e.target.id === 'clubSheet') closeClub(); });
+swipeToClose($('.club-sheet'), closeClub);
+$('#clubCopy').onclick = async () => {
+  const club = clubs.find((c) => c.id === clubOpen);
+  if (club && await copyText(inviteLink(club))) toast(t('Ссылка скопирована'));
+};
+$('#clubShare').onclick = async () => {
+  const club = clubs.find((c) => c.id === clubOpen);
+  if (!club) return;
+  const data = { title: club.name, text: t('Присоединяйтесь к клубу «{name}» в Oqyrman', { name: club.name }), url: inviteLink(club) };
+  if (navigator.share) {
+    try { await navigator.share(data); } catch {}
+  } else if (await copyText(data.url)) toast(t('Ссылка скопирована'));
+};
+$('#clubMembers').onclick = async (e) => {
+  const b = e.target.closest('[data-remove]');
+  if (!b) return;
+  const id = clubOpen;
+  const ok = await ask(t('Исключить из клуба?'), t('{name} больше не сможет заходить в зал клуба. Вернуться можно только по новой ссылке.', { name: b.dataset.name }), t('Исключить'));
+  if (!ok) return;
+  try {
+    await api.removeMember(id, b.dataset.remove);
+    const club = clubs.find((c) => c.id === id);
+    if (club) club.members -= 1;
+    if (clubOpen === id) openClub(id);
+  } catch (err) { toast(err.message, { ok: false }); }
+};
+$('#clubActions').onclick = async (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  const club = clubs.find((c) => c.id === clubOpen);
+  if (!act || !club) return;
+  try {
+    if (act === 'rename') {
+      const name = await promptText(t('Название клуба'), club.name, t('Сохранить'), { placeholder: t('Например, Книжный клуб 10 «А»') });
+      if (!name || name === club.name) return;
+      Object.assign(club, await api.renameClub(club.id, name));
+      renderClub();
+      renderRoomTabs();
+    }
+    if (act === 'reset') {
+      if (!await ask(t('Создать новую ссылку?'), t('Старая ссылка перестанет работать. Участники клуба останутся.'), t('Создать'))) return;
+      Object.assign(club, await api.resetInvite(club.id));
+      renderClub();
+      toast(t('Новая ссылка готова'));
+    }
+    if (act === 'delete') {
+      if (!await ask(t('Удалить клуб «{name}»?', { name: club.name }), t('Зал клуба закроется для всех участников. Это действие нельзя отменить.'), t('Удалить'))) return;
+      await api.deleteClub(club.id);
+      clubs = clubs.filter((c) => c !== club);
+      closeClub();
+      if (hall.club === club.id) enterSpace(null);
+      renderRoomTabs();
+      toast(t('Клуб удалён'));
+    }
+    if (act === 'leave') {
+      if (!await ask(t('Выйти из клуба «{name}»?', { name: club.name }), t('Вернуться можно будет только по ссылке-приглашению.'), t('Выйти'))) return;
+      await api.removeMember(club.id, me.id);
+      clubs = clubs.filter((c) => c !== club);
+      closeClub();
+      if (hall.club === club.id) enterSpace(null);
+      renderRoomTabs();
+    }
+  } catch (err) { toast(err.message, { ok: false }); }
+};
+
+const push = { key: undefined };
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const iosBrowser = () => /iP(hone|ad|od)/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches && !navigator.standalone;
+
+function b64ToBytes(b64) {
+  const raw = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function pushKey() {
+  if (push.key === undefined) push.key = (await api.pushConfig().catch(() => ({ key: null }))).key;
+  return push.key;
+}
+
+async function sendSubscription(sub) {
+  const { endpoint, keys } = sub.toJSON();
+  await api.pushSubscribe({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth }, lang: LANG, tz_offset: new Date().getTimezoneOffset() });
+}
+
+async function ensurePush() {
+  if (!pushSupported()) {
+    toast(t(iosBrowser() ? 'На iPhone уведомления работают в приложении на экране «Домой»' : 'Этот браузер не поддерживает уведомления'), { ok: false });
+    return false;
+  }
+  const key = await pushKey();
+  if (!key) {
+    toast(t('Уведомления пока не настроены'), { ok: false });
+    return false;
+  }
+  if (await Notification.requestPermission() !== 'granted') {
+    toast(t('Уведомления запрещены. Разрешите их в настройках браузера.'), { ok: false });
+    renderPushRows();
+    return false;
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+    await sendSubscription(sub);
+    return true;
+  } catch (err) {
+    toast(err instanceof ApiError ? err.message : t('Не удалось включить уведомления'), { ok: false });
+    return false;
+  }
+}
+
+async function syncPush() {
+  if (!pushSupported() || Notification.permission !== 'granted') return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (sub && await pushKey()) await sendSubscription(sub);
+  } catch {}
+}
+
+async function dropPush() {
+  if (!pushSupported()) return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) return;
+    await api.pushUnsubscribe(sub.endpoint).catch(() => {});
+    await sub.unsubscribe();
+  } catch {}
+}
+
+const REMIND_TIMES = [7, 8, 9, 12, 15, 18, 19, 20, 21, 22].map((h) => h * 60);
+const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const blocked = () => pushSupported() && Notification.permission === 'denied';
+
+function renderPushRows() {
+  if (!me) return;
+  const on = me.reminder_minute != null;
+  $('#remindValue').textContent = on ? clock(me.reminder_minute) : t('Выкл.');
+  $('#clubPushValue').textContent = t(me.notify_clubs ? 'Вкл.' : 'Выкл.');
+  const note = !pushSupported()
+    ? t(iosBrowser() ? 'На iPhone уведомления работают в приложении на экране «Домой»' : 'Этот браузер не поддерживает уведомления')
+    : blocked() ? t('Уведомления запрещены. Разрешите их в настройках браузера.') : '';
+  $('#pushNote').textContent = note;
+  $('#pushNote').hidden = !note;
+}
+
+$('#remindRow').onclick = async () => {
+  const current = me.reminder_minute;
+  const v = await choose(t('Напоминание о цели'), [
+    ...REMIND_TIMES.map((m) => ({ value: m, icon: 'clock', tone: 'amber', label: clock(m), on: m === current })),
+    current != null && { value: 'off', icon: 'close', tone: 'red', label: t('Выключить напоминание'), danger: true },
+  ], t('Пришлём уведомление, если к этому времени дневная цель не выполнена'));
+  if (v === null || v === current) return;
+  if (v === 'off') return saveProfile({ reminder_minute: null });
+  if (await ensurePush() && await saveProfile({ reminder_minute: v, tz_offset: new Date().getTimezoneOffset() })) {
+    toast(t('Напоминание в {time}', { time: clock(v) }));
+  }
+};
+
+$('#clubPushRow').onclick = async () => {
+  const v = await choose(t('Чтение в клубах'), [
+    { value: true, icon: 'check', tone: 'green', label: t('Сообщать'), on: me.notify_clubs },
+    { value: false, icon: 'close', tone: 'red', label: t('Не сообщать'), on: !me.notify_clubs },
+  ], t('Уведомление, когда участник вашего клуба садится читать'));
+  if (v === null || v === me.notify_clubs) return;
+  if (v && !await ensurePush()) return;
+  saveProfile({ notify_clubs: v });
+};
+
+addEventListener('langchange', () => { if (me) syncPush(); });
+
+function takeRoute() {
+  const m = location.hash.match(/^#(hall|club|join)(?:=([^&]*))?$/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return { kind: m[1], value: m[2] || '' };
+}
+
+function routeHash(route = takeRoute()) {
+  if (!route && me) {
+    try { route = JSON.parse(sessionStorage.getItem('route')); } catch {}
+    sessionStorage.removeItem('route');
+  }
+  if (!route || typeof route.kind !== 'string' || typeof route.value !== 'string') return;
+  if (!me) {
+    sessionStorage.setItem('route', JSON.stringify(route));
+    return;
+  }
+  if (route.kind === 'join') return INVITE_RE.test(route.value) ? joinFlow(route.value) : toast(t('Ссылка-приглашение недействительна'), { ok: false });
+  showView('hall');
+  if (route.kind === 'club' && CLUB_RE.test(route.value)) {
+    if (clubs.some((c) => c.id === route.value)) enterSpace(route.value);
+    else loadClubs().then(() => enterSpace(route.value));
+  }
+}
+
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type !== 'open' || typeof e.data.url !== 'string') return;
+  const url = new URL(e.data.url, location.origin);
+  if (url.origin !== location.origin) return;
+  location.hash = url.hash;
+});
+
 async function openResetLink(token) {
   await showAuth();
   setAuthStep('form');
@@ -2926,9 +3781,13 @@ async function openResetLink(token) {
 window.addEventListener('hashchange', () => {
   const token = takeResetToken();
   if (token !== null) openResetLink(token);
+  else routeHash();
 });
 const resetToken = takeResetToken();
-if (resetToken === null) api.me().then((user) => { me = user; enterApp(); }).catch(() => showAuth());
+if (resetToken === null) {
+  routeHash();
+  api.me().then((user) => { me = user; enterApp(); }).catch(() => showAuth());
+}
 else openResetLink(resetToken);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

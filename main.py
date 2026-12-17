@@ -14,7 +14,9 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 
 import auth
+import clubs
 import db
+import push
 import storage
 from auth import current_user_id
 from hall import hall, router as hall_router
@@ -24,7 +26,7 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 256 * 1024
 MAX_JSON_BYTES = 256 * 1024
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-PRIVATE_PREFIXES = ("/books", "/shelves", "/notes", "/auth", "/hall")
+PRIVATE_PREFIXES = ("/books", "/shelves", "/notes", "/auth", "/hall", "/clubs", "/push")
 log = logging.getLogger("app")
 MAX_SIDE = 800
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
@@ -35,7 +37,9 @@ db.init_db()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await hall.start()
+    await push.notifier.start()
     yield
+    await push.notifier.stop()
     await hall.stop()
     db.close_db()
 
@@ -69,7 +73,7 @@ SECURITY_HEADERS = {
 FIELD_NAMES = {
     "email": "Email", "password": "Пароль", "name": "Имя", "title": "Название", "author": "Автор",
     "text": "Текст", "page": "Страница", "scale": "Размер", "facing": "Сторона", "kind": "Тип",
-    "character": "Персонаж", "ids": "Порядок", "shelves": "Полки", "books": "Книги", "shelf_id": "Полка", "image": "Фото", "type": "Тип", "book_id": "Книга", "note_id": "Заметка", "current": "Текущий пароль", "new": "Новый пароль", "token": "Ссылка", "lang": "Язык",
+    "character": "Персонаж", "ids": "Порядок", "shelves": "Полки", "books": "Книги", "shelf_id": "Полка", "image": "Фото", "type": "Тип", "book_id": "Книга", "note_id": "Заметка", "current": "Текущий пароль", "new": "Новый пароль", "token": "Ссылка", "lang": "Язык", "code": "Приглашение", "endpoint": "Подписка", "p256dh": "Ключ", "keys": "Ключ", "reminder_minute": "Время напоминания", "notify_clubs": "Уведомления клубов", "tz_offset": "Часовой пояс", "id": "Идентификатор", "status": "Статус", "shelf_style": "Оформление полок",
 }
 ERROR_TEXT = {
     "missing": "обязательное поле",
@@ -81,6 +85,7 @@ ERROR_TEXT = {
     "greater_than_equal": "слишком маленькое значение",
     "less_than_equal": "слишком большое значение",
     "too_long": "слишком много элементов",
+    "multiple_of": "недопустимое значение",
 }
 
 class BodyLimit:
@@ -172,13 +177,15 @@ async def security_headers(request: Request, call_next):
 app.add_middleware(BodyLimit)
 app.include_router(auth.router)
 app.include_router(hall_router)
+app.include_router(clubs.router)
+app.include_router(push.router)
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 def to_api(book: dict) -> dict:
     return {
-        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "scale", "facing", "created_at", "notes_count")},
+        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "status", "scale", "facing", "created_at", "notes_count")},
         "images": {
             kind: {"url": storage.get_image_url(img["image_path"]), "width": img["width"], "height": img["height"]}
             for kind, img in book["images"].items()
@@ -335,11 +342,11 @@ def list_notes(book_id: PathId, user_id: str = Depends(current_user_id)):
 @app.post("/books/{book_id}/notes", status_code=201)
 def create_note(book_id: PathId, data: NoteIn, user_id: str = Depends(current_user_id)):
     owned_book(user_id, book_id)
-    text = data.text
     now = now_iso()
-    note = {"id": str(uuid.uuid4()), "book_id": book_id, "user_id": user_id, "kind": data.kind,
-            "text": text, "page": data.page, "created_at": now, "updated_at": now}
-    db.create_note(note)
+    note = db.create_note({"id": data.id or str(uuid.uuid4()), "book_id": book_id, "user_id": user_id, "kind": data.kind,
+                           "text": data.text, "page": data.page, "created_at": now, "updated_at": now})
+    if not note:
+        raise HTTPException(409, "Заметка с таким идентификатором уже существует")
     return note_api(note)
 
 @app.patch("/notes/{note_id}")

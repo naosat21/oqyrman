@@ -94,6 +94,46 @@ CREATE TABLE IF NOT EXISTS reading_sessions (
     seen        BOOLEAN NOT NULL DEFAULT FALSE
 );
 
+CREATE TABLE IF NOT EXISTS clubs (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    owner_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    invite_code TEXT NOT NULL UNIQUE,
+    created_at  TEXT COLLATE "C" NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_members (
+    club_id   TEXT NOT NULL REFERENCES clubs (id) ON DELETE CASCADE,
+    user_id   TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    role      TEXT NOT NULL CHECK (role IN ('owner', 'member')),
+    joined_at TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (club_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint     TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    session_hash TEXT NOT NULL,
+    p256dh       TEXT NOT NULL,
+    auth         TEXT NOT NULL,
+    lang         TEXT NOT NULL DEFAULT 'ru' CHECK (lang IN ('ru', 'kk')),
+    created_at   TEXT COLLATE "C" NOT NULL
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reminder_minute INTEGER CHECK (reminder_minute BETWEEN 0 AND 1439);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tz_offset INTEGER NOT NULL DEFAULT 0 CHECK (tz_offset BETWEEN -840 AND 840);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS reminded_on TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notify_clubs BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS shelf_style TEXT NOT NULL DEFAULT 'classic'
+    CHECK (shelf_style IN ('classic', 'oak', 'walnut', 'white', 'loft', 'library', 'brick'));
+ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS club_id TEXT REFERENCES clubs (id) ON DELETE SET NULL;
+ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS seat INTEGER CHECK (seat >= 0);
+
+CREATE INDEX IF NOT EXISTS club_members_user ON club_members (user_id, joined_at);
+CREATE INDEX IF NOT EXISTS clubs_owner ON clubs (owner_id);
+CREATE INDEX IF NOT EXISTS push_user ON push_subscriptions (user_id, created_at);
+CREATE INDEX IF NOT EXISTS push_session ON push_subscriptions (session_hash);
+CREATE INDEX IF NOT EXISTS users_reminder ON users (reminder_minute) WHERE reminder_minute IS NOT NULL;
 CREATE INDEX IF NOT EXISTS books_user_position ON books (user_id, position);
 CREATE INDEX IF NOT EXISTS images_path ON book_images (image_path);
 CREATE INDEX IF NOT EXISTS images_book ON book_images (book_id);
@@ -110,12 +150,16 @@ CREATE INDEX IF NOT EXISTS reading_user_status ON reading_sessions (user_id, sta
 """
 
 MAX_SHELVES = 50
-BOOK_FIELDS = ("title", "author", "scale", "facing")
+MAX_CLUBS_OWNED = 10
+MAX_MEMBERSHIPS = 30
+MAX_CLUB_MEMBERS = 200
+MAX_PUSH_DEVICES = 10
+BOOK_FIELDS = ("title", "author", "scale", "facing", "status")
 BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "facing", "created_at")
 IMAGE_COLS = ("id", "book_id", "user_id", "kind", "image_path", "width", "height", "created_at")
 NOTE_COLS = ("id", "book_id", "user_id", "kind", "text", "page", "created_at", "updated_at")
 USER_COLS = ("id", "email", "name", "picture", "password_hash", "google_sub", "created_at")
-READING_COLS = ("id", "user_id", "book_id", "book_title", "book_author", "minutes", "tz_offset", "started_at", "ends_at", "status")
+READING_COLS = ("id", "user_id", "book_id", "book_title", "book_author", "minutes", "tz_offset", "started_at", "ends_at", "status", "club_id", "seat")
 
 _pool: ConnectionPool | None = None
 
@@ -171,7 +215,7 @@ def create_user(user: dict) -> bool:
 
 
 def update_user(user_id: str, fields: dict) -> None:
-    fields = {k: v for k, v in fields.items() if k in ("name", "character", "daily_goal")}
+    fields = {k: v for k, v in fields.items() if k in ("name", "character", "daily_goal", "reminder_minute", "notify_clubs", "tz_offset", "shelf_style")}
     if not fields:
         return
     with connect() as conn:
@@ -189,6 +233,7 @@ def change_password(user_id: str, password_hash: str, keep_session: str) -> None
     with connect() as conn:
         conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
         conn.execute("DELETE FROM sessions WHERE user_id = %s AND token_hash <> %s", (user_id, keep_session))
+        conn.execute("DELETE FROM push_subscriptions WHERE user_id = %s AND session_hash <> %s", (user_id, keep_session))
         conn.execute("DELETE FROM password_resets WHERE user_id = %s", (user_id,))
 
 
@@ -222,6 +267,7 @@ def consume_password_reset(token_hash: str, user_id: str, now: str, password_has
         conn.execute("UPDATE users SET password_hash = %s WHERE id = %s", (password_hash, user_id))
         conn.execute("DELETE FROM password_resets WHERE user_id = %s", (user_id,))
         conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
+        conn.execute("DELETE FROM push_subscriptions WHERE user_id = %s", (user_id,))
         return True
 
 
@@ -271,9 +317,11 @@ def session_user(token_hash: str, now: str, idle_cutoff: str, touch_before: str)
     return r["user_id"]
 
 
-def delete_session(token_hash: str) -> None:
+def delete_session(token_hash: str, keep_push: bool = False) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM sessions WHERE token_hash = %s", (token_hash,))
+        if not keep_push:
+            conn.execute("DELETE FROM push_subscriptions WHERE session_hash = %s", (token_hash,))
 
 
 def count_sessions(user_id: str, now: str, idle_cutoff: str) -> int:
@@ -286,7 +334,14 @@ def count_sessions(user_id: str, now: str, idle_cutoff: str) -> int:
 
 def delete_other_sessions(user_id: str, keep_hash: str) -> int:
     with connect() as conn:
+        conn.execute("DELETE FROM push_subscriptions WHERE user_id = %s AND session_hash <> %s", (user_id, keep_hash))
         return conn.execute("DELETE FROM sessions WHERE user_id = %s AND token_hash <> %s", (user_id, keep_hash)).rowcount
+
+
+def purge_sessions(now: str, idle_cutoff: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at <= %s OR last_seen_at <= %s", (now, idle_cutoff))
+        conn.execute("DELETE FROM password_resets WHERE expires_at <= %s", (now,))
 
 
 def _with_images(conn, books: list[dict]) -> list[dict]:
@@ -502,9 +557,15 @@ def list_notes(user_id: str, book_id: str) -> list[dict]:
         ).fetchall()
 
 
-def create_note(note: dict) -> None:
+def create_note(note: dict) -> dict | None:
     with connect() as conn:
-        _insert(conn, "book_notes", NOTE_COLS, note)
+        conn.execute(
+            f"INSERT INTO book_notes ({', '.join(NOTE_COLS)}) VALUES ({', '.join(['%s'] * len(NOTE_COLS))}) ON CONFLICT (id) DO NOTHING",
+            [note[c] for c in NOTE_COLS],
+        )
+        return conn.execute(
+            "SELECT * FROM book_notes WHERE id = %s AND user_id = %s AND book_id = %s", (note["id"], note["user_id"], note["book_id"])
+        ).fetchone()
 
 
 def get_note(user_id: str, note_id: str) -> dict | None:
@@ -559,6 +620,11 @@ def extend_reading(session_id: str, ends_at: str) -> None:
         )
 
 
+def set_reading_seat(session_id: str, seat: int) -> None:
+    with connect() as conn:
+        conn.execute("UPDATE reading_sessions SET seat = %s WHERE id = %s AND status = 'active'", (seat, session_id))
+
+
 def active_readings() -> list[dict]:
     with connect() as conn:
         return conn.execute("""
@@ -609,3 +675,185 @@ def reading_totals(user_id: str) -> dict:
             "WHERE user_id = %s AND status = 'completed'",
             (user_id,),
         ).fetchone()
+
+
+def create_club(club: dict) -> str | None:
+    with connect() as conn:
+        _lock_user(conn, club["owner_id"])
+        counts = conn.execute(
+            "SELECT COUNT(*) FILTER (WHERE role = 'owner') AS owned, COUNT(*) AS joined FROM club_members WHERE user_id = %s",
+            (club["owner_id"],),
+        ).fetchone()
+        if counts["owned"] >= MAX_CLUBS_OWNED:
+            return "owned"
+        if counts["joined"] >= MAX_MEMBERSHIPS:
+            return "joined"
+        _insert(conn, "clubs", ("id", "name", "owner_id", "invite_code", "created_at"), club)
+        conn.execute(
+            "INSERT INTO club_members (club_id, user_id, role, joined_at) VALUES (%s, %s, 'owner', %s)",
+            (club["id"], club["owner_id"], club["created_at"]),
+        )
+    return None
+
+
+CLUB_SELECT = """
+    SELECT c.id, c.name, m.role, m.joined_at,
+           CASE WHEN m.role = 'owner' THEN c.invite_code END AS invite,
+           (SELECT COUNT(*) FROM club_members x WHERE x.club_id = c.id) AS members
+    FROM club_members m JOIN clubs c ON c.id = m.club_id
+"""
+
+
+def list_clubs(user_id: str) -> list[dict]:
+    with connect() as conn:
+        return conn.execute(CLUB_SELECT + " WHERE m.user_id = %s ORDER BY m.joined_at", (user_id,)).fetchall()
+
+
+def get_club(user_id: str, club_id: str) -> dict | None:
+    with connect() as conn:
+        return conn.execute(CLUB_SELECT + " WHERE m.user_id = %s AND c.id = %s", (user_id, club_id)).fetchone()
+
+
+def club_preview(code: str, user_id: str) -> dict | None:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT c.id, c.name, (SELECT COUNT(*) FROM club_members x WHERE x.club_id = c.id) AS members, "
+            "EXISTS (SELECT 1 FROM club_members x WHERE x.club_id = c.id AND x.user_id = %s) AS joined "
+            "FROM clubs c WHERE c.invite_code = %s",
+            (user_id, code),
+        ).fetchone()
+
+
+def join_club(code: str, user_id: str, now: str) -> tuple[str, str | None]:
+    with connect() as conn:
+        club = conn.execute("SELECT id FROM clubs WHERE invite_code = %s FOR UPDATE", (code,)).fetchone()
+        if not club:
+            return "missing", None
+        if conn.execute(
+            "SELECT 1 FROM club_members WHERE club_id = %s AND user_id = %s", (club["id"], user_id)
+        ).fetchone():
+            return "member", club["id"]
+        _lock_user(conn, user_id)
+        if conn.execute("SELECT COUNT(*) AS n FROM club_members WHERE club_id = %s", (club["id"],)).fetchone()["n"] >= MAX_CLUB_MEMBERS:
+            return "full", None
+        if conn.execute("SELECT COUNT(*) AS n FROM club_members WHERE user_id = %s", (user_id,)).fetchone()["n"] >= MAX_MEMBERSHIPS:
+            return "limit", None
+        conn.execute(
+            "INSERT INTO club_members (club_id, user_id, role, joined_at) VALUES (%s, %s, 'member', %s)", (club["id"], user_id, now)
+        )
+        return "joined", club["id"]
+
+
+def club_role(club_id: str, user_id: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT role FROM club_members WHERE club_id = %s AND user_id = %s", (club_id, user_id)).fetchone()
+    return row["role"] if row else None
+
+
+def club_name(club_id: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute("SELECT name FROM clubs WHERE id = %s", (club_id,)).fetchone()
+    return row["name"] if row else None
+
+
+def rename_club(club_id: str, owner_id: str, name: str) -> bool:
+    with connect() as conn:
+        return conn.execute("UPDATE clubs SET name = %s WHERE id = %s AND owner_id = %s", (name, club_id, owner_id)).rowcount == 1
+
+
+def set_invite(club_id: str, owner_id: str, code: str) -> bool:
+    with connect() as conn:
+        return conn.execute("UPDATE clubs SET invite_code = %s WHERE id = %s AND owner_id = %s", (code, club_id, owner_id)).rowcount == 1
+
+
+def delete_club(club_id: str, owner_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute("DELETE FROM clubs WHERE id = %s AND owner_id = %s", (club_id, owner_id)).rowcount == 1
+
+
+def leave_club(club_id: str, user_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute(
+            "DELETE FROM club_members WHERE club_id = %s AND user_id = %s AND role = 'member'", (club_id, user_id)
+        ).rowcount == 1
+
+
+def club_members(club_id: str) -> list[dict]:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT u.id, u.name, u.character, m.role, m.joined_at FROM club_members m JOIN users u ON u.id = m.user_id "
+            "WHERE m.club_id = %s ORDER BY m.role DESC, m.joined_at",
+            (club_id,),
+        ).fetchall()
+
+
+def remove_member(club_id: str, owner_id: str, member_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute(
+            "DELETE FROM club_members m USING clubs c WHERE m.club_id = c.id AND c.id = %s AND c.owner_id = %s "
+            "AND m.user_id = %s AND m.role = 'member'",
+            (club_id, owner_id, member_id),
+        ).rowcount == 1
+
+
+PUSH_COLS = ("endpoint", "user_id", "session_hash", "p256dh", "auth", "lang", "created_at")
+
+
+def save_push(sub: dict, tz_offset: int) -> None:
+    with connect() as conn:
+        _lock_user(conn, sub["user_id"])
+        conn.execute(
+            f"INSERT INTO push_subscriptions ({', '.join(PUSH_COLS)}) VALUES ({', '.join(['%s'] * len(PUSH_COLS))}) "
+            "ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, session_hash = EXCLUDED.session_hash, "
+            "p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, lang = EXCLUDED.lang, created_at = EXCLUDED.created_at",
+            [sub[c] for c in PUSH_COLS],
+        )
+        conn.execute(
+            "DELETE FROM push_subscriptions WHERE user_id = %s AND endpoint NOT IN "
+            "(SELECT endpoint FROM push_subscriptions WHERE user_id = %s ORDER BY created_at DESC LIMIT %s)",
+            (sub["user_id"], sub["user_id"], MAX_PUSH_DEVICES),
+        )
+        conn.execute("UPDATE users SET tz_offset = %s WHERE id = %s", (tz_offset, sub["user_id"]))
+
+
+def delete_push(endpoint: str, user_id: str | None = None) -> None:
+    with connect() as conn:
+        if user_id is None:
+            conn.execute("DELETE FROM push_subscriptions WHERE endpoint = %s", (endpoint,))
+        else:
+            conn.execute("DELETE FROM push_subscriptions WHERE endpoint = %s AND user_id = %s", (endpoint, user_id))
+
+
+def push_targets(user_ids: list[str]) -> list[dict]:
+    if not user_ids:
+        return []
+    with connect() as conn:
+        return conn.execute(
+            "SELECT endpoint, user_id, p256dh, auth, lang FROM push_subscriptions WHERE user_id = ANY(%s)", (user_ids,)
+        ).fetchall()
+
+
+def club_push_audience(club_id: str, exclude: list[str]) -> list[str]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT DISTINCT m.user_id FROM club_members m JOIN users u ON u.id = m.user_id "
+            "JOIN push_subscriptions p ON p.user_id = m.user_id "
+            "WHERE m.club_id = %s AND u.notify_clubs AND m.user_id <> ALL(%s::text[])",
+            (club_id, exclude),
+        ).fetchall()
+    return [r["user_id"] for r in rows]
+
+
+def reminder_candidates() -> list[dict]:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT u.id, u.reminder_minute, u.tz_offset, u.reminded_on, u.daily_goal FROM users u "
+            "WHERE u.reminder_minute IS NOT NULL AND EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = u.id)"
+        ).fetchall()
+
+
+def claim_reminder(user_id: str, day: str) -> bool:
+    with connect() as conn:
+        return conn.execute(
+            "UPDATE users SET reminded_on = %s WHERE id = %s AND reminded_on IS DISTINCT FROM %s", (day, user_id, day)
+        ).rowcount == 1

@@ -4,3 +4,4 @@ websockets>=12
 python-multipart>=0.0.9
 pillow>=10.0
 psycopg[binary,pool]>=3.2
+pywebpush>=2.0

@@ -1,6 +1,9 @@
+import base64
+import binascii
 import re
 import unicodedata
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import Path
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictInt, StringConstraints, TypeAdapter, model_validator
@@ -12,6 +15,8 @@ MULTILINE_CONTROL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f​-‏‪-‮⁦-⁩
 
 Kind = Literal["spine", "cover", "back"]
 Facing = Literal["spine", "cover"]
+ReadStatus = Literal["want", "reading", "read"]
+ShelfStyle = Literal["classic", "oak", "walnut", "white", "loft", "library", "brick"]
 NoteKind = Literal["note", "quote"]
 Character = Literal["flame", "owl", "cat", "fox", "leopard", "leaf"]
 DailyGoal = Literal[10, 15, 20, 30, 45, 60]
@@ -20,6 +25,8 @@ Lang = Literal["ru", "kk"]
 Sticker = Literal["hello", "reading", "great", "quiet", "thanks", "tea", "wow", "bye", "done"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
+PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
+PUSH_SUFFIXES = (".push.apple.com", ".notify.windows.com", ".push.services.mozilla.com")
 
 def single_line(value: str) -> str:
     value = unicodedata.normalize("NFC", value)
@@ -40,6 +47,34 @@ def duration(value: int) -> int:
     if value not in DURATIONS:
         raise ValueError("допустимо 15, 30 или 60 минут")
     return value
+
+def push_endpoint(value: str) -> str:
+    try:
+        url = urlsplit(value)
+        port = url.port
+    except ValueError:
+        raise ValueError("неверный формат") from None
+    host = (url.hostname or "").lower()
+    if url.scheme != "https" or url.username or url.password or port not in (None, 443) or url.fragment:
+        raise ValueError("неверный формат")
+    if host not in PUSH_HOSTS and not host.endswith(PUSH_SUFFIXES):
+        raise ValueError("недопустимое значение")
+    return value
+
+def _b64url_bytes(value: str, size: int) -> str:
+    try:
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    except (binascii.Error, ValueError):
+        raise ValueError("неверный формат") from None
+    if len(raw) != size or (size == 65 and raw[0] != 4):
+        raise ValueError("неверный формат")
+    return value.rstrip("=")
+
+def p256dh_key(value: str) -> str:
+    return _b64url_bytes(value, 65)
+
+def auth_secret(value: str) -> str:
+    return _b64url_bytes(value, 16)
 
 def email(value: str) -> str:
     value = value.strip().lower()
@@ -98,6 +133,10 @@ NoteText = Annotated[str, Field(max_length=10000), AfterValidator(multi_line), A
 Page = Annotated[int, Field(ge=1, le=100000)]
 ShelfName = Annotated[str, Field(max_length=120), AfterValidator(single_line), AfterValidator(non_empty), StringConstraints(max_length=40)]
 Email = Annotated[str, Field(max_length=320), AfterValidator(email)]
+ClubName = ShelfName
+InviteCode = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_\-]{16}$")]
+PushEndpoint = Annotated[str, Field(min_length=20, max_length=1024), AfterValidator(push_endpoint)]
+TzOffset = Annotated[int, Field(ge=-840, le=840, strict=True)]
 Password = Annotated[str, Field(max_length=200), AfterValidator(password)]
 
 class Strict(BaseModel):
@@ -108,6 +147,7 @@ class BookPatch(Strict):
     author: Line200 | None = None
     scale: Annotated[float, Field(ge=0.5, le=1.6, allow_inf_nan=False)] | None = None
     facing: Facing | None = None
+    status: ReadStatus | None = None
     shelf_id: Id | None = None
 
 class ShelfIn(Strict):
@@ -121,6 +161,7 @@ class Layout(Strict):
     shelves: list[ShelfLayout] = Field(min_length=1, max_length=50)
 
 class NoteIn(Strict):
+    id: Id | None = None
     kind: NoteKind = "note"
     text: NoteText
     page: Page | None = None
@@ -170,15 +211,47 @@ class ProfilePatch(Strict):
     name: Name40 | None = None
     character: Character | None = None
     daily_goal: DailyGoal | None = None
+    reminder_minute: Annotated[int, Field(ge=0, le=1425, multiple_of=15, strict=True)] | None = None
+    notify_clubs: bool | None = None
+    tz_offset: TzOffset | None = None
+    shelf_style: ShelfStyle | None = None
+
+class ClubIn(Strict):
+    name: ClubName
+
+class ClubJoin(Strict):
+    code: InviteCode
+
+class PushKeys(Strict):
+    p256dh: Annotated[str, Field(max_length=100), AfterValidator(p256dh_key)]
+    auth: Annotated[str, Field(max_length=30), AfterValidator(auth_secret)]
+
+class PushSubscribe(Strict):
+    endpoint: PushEndpoint
+    keys: PushKeys
+    lang: Lang = "ru"
+    tz_offset: TzOffset = 0
+
+class PushUnsubscribe(Strict):
+    endpoint: PushEndpoint
 
 class ViewMessage(Strict):
     type: Literal["view"]
     room: Annotated[int, Field(ge=0, le=1000, strict=True)]
+    club: Id | None = None
+
+HALL_SEATS = 30
+SeatIndex = Annotated[int, Field(ge=0, lt=HALL_SEATS, strict=True)]
 
 class SitMessage(Strict):
     type: Literal["sit"]
     book_id: Id
     minutes: Annotated[StrictInt, AfterValidator(duration)]
+    seat: SeatIndex | None = None
+
+class MoveMessage(Strict):
+    type: Literal["move"]
+    seat: SeatIndex
 
 class LeaveMessage(Strict):
     type: Literal["leave"]
@@ -209,6 +282,6 @@ class StickerMessage(Strict):
     sticker: Sticker
 
 HallMessage = TypeAdapter(Annotated[
-    ViewMessage | SitMessage | LeaveMessage | AckMessage | ReactMessage | WalkMessage | StopMessage | StickerMessage,
+    ViewMessage | SitMessage | MoveMessage | LeaveMessage | AckMessage | ReactMessage | WalkMessage | StopMessage | StickerMessage,
     Field(discriminator="type"),
 ])

@@ -10,7 +10,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Query, Request, Response
 
 import db
 import mailer
@@ -116,6 +116,9 @@ def _public(user: dict) -> dict:
     return {
         **{k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")},
         "daily_goal": user.get("daily_goal") or 20,
+        "reminder_minute": user.get("reminder_minute"),
+        "notify_clubs": user.get("notify_clubs", True),
+        "shelf_style": user.get("shelf_style") or "classic",
         "has_password": bool(user.get("password_hash")),
     }
 
@@ -214,9 +217,9 @@ def login(data: Credentials, request: Request, response: Response):
     return _public(user)
 
 @router.post("/logout", status_code=204)
-def logout(response: Response, token: str | None = Cookie(None, alias=COOKIE)):
+def logout(response: Response, keep_push: bool = Query(False), token: str | None = Cookie(None, alias=COOKIE)):
     if token:
-        db.delete_session(token_hash(token))
+        db.delete_session(token_hash(token), keep_push=keep_push)
     response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax")
 
 @router.get("/me")
@@ -229,7 +232,7 @@ def me(token: str | None = Cookie(None, alias=COOKIE)):
 @router.patch("/me")
 def update_me(patch: ProfilePatch, token: str | None = Cookie(None, alias=COOKIE)):
     user_id = current_user_id(token)
-    fields = {k: v for k, v in patch.model_dump(exclude_unset=True).items() if v is not None}
+    fields = {k: v for k, v in patch.model_dump(exclude_unset=True).items() if v is not None or k == "reminder_minute"}
     if not fields:
         raise HTTPException(422, "Нечего обновлять")
     db.update_user(user_id, fields)

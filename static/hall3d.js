@@ -34,9 +34,6 @@ const STAND_Y = 0.29;
 const SIT_Y = 0.54;
 const READER_SPEED = 1.6;
 const TABLES = [{ z: 1.0, lane: MID_LANE }, { z: -1.75, lane: REAR_LANE }];
-const SEATS = TABLES.flatMap((t) => [-0.6, 0.6, -1.8, 1.8, -3, 3].map((x) => ({
-  x, z: t.z - 0.74, yaw: 0, lane: t.lane, aisle: x < 0 ? -AISLE : AISLE,
-})));
 const BOOK_COLORS = ['#8c2f39', '#2f5d62', '#d4a373', '#3d405b', '#6b705c', '#b56576', '#e0a458', '#355070', '#a44a3f', '#588157', '#c9b79c', '#264653'];
 const THEMES = {
   dark: {
@@ -135,6 +132,28 @@ const VISITOR_SPOTS = [
   sitSpot(-11.35, 1.4, Math.PI / 2, [-SIDE_LANE, 1.4]),
 ];
 const VISITORS = ['owl', 'fox', 'leaf', 'cat', 'leopard', 'flame'];
+const POUF_Y = 0.45;
+const spotSeat = (kind, x, z, reach = 0) => {
+  const spot = VISITOR_SPOTS.findIndex((v) => v.seat && v.seat[0] === x && v.seat[1] === z);
+  const v = VISITOR_SPOTS[spot];
+  const stand = reach ? [x + Math.sin(v.face) * reach, z + Math.cos(v.face) * reach] : v.p;
+  return { kind, x, z, yaw: v.face, stand, via: v.via || v.p, spot };
+};
+const SEATS = [
+  ...TABLES.flatMap((t) => [-0.6, 0.6, -1.8, 1.8, -3, 3].map((x) => ({
+    kind: 'table', x, z: t.z - 0.74, yaw: 0, stand: [x, t.lane], via: [x, t.lane],
+  }))),
+  spotSeat('sofa', -0.6, 4.95), spotSeat('sofa', 0.6, 4.95), spotSeat('sofa', -0.6, 7.65), spotSeat('sofa', 0.6, 7.65),
+  ...[-1, 1].map((k) => ({ kind: 'pouf', x: k * 2.25, z: 6.3, yaw: -k * Math.PI / 2, stand: [k * 2.95, 6.3], via: [k * AISLE, 6.3], sitY: POUF_Y })),
+  spotSeat('sofa', -11.35, -1.6), spotSeat('sofa', -11.35, 1.4), spotSeat('sofa', 11.35, -1.6), spotSeat('sofa', 11.35, 1.4),
+  ...[-1, 1].map((k) => ({ kind: 'pouf', x: k * 10.3, z: -0.1, yaw: k * Math.PI / 2, stand: [k * SIDE_LANE, -0.1], via: [k * SIDE_LANE, -0.1], sitY: POUF_Y })),
+  ...[-6.8, -3.6, 3.6, 6.8].map((x) => ({ kind: 'armchair', x, z: 8.35, yaw: 0, stand: [x, SOUTH_LANE], via: [x, SOUTH_LANE] })),
+  spotSeat('garden', -2.9, 15, 0.8), spotSeat('garden', 2.9, 15, 0.8),
+];
+export const SEAT_KINDS = SEATS.map((seat) => seat.kind);
+const samePoint = (a, b) => Math.abs(a[0] - b[0]) < 0.01 && Math.abs(a[1] - b[1]) < 0.01;
+const approachSeat = (seat, from) => [...lanePath(from, seat.via), ...(samePoint(seat.via, seat.stand) ? [] : [seat.stand])];
+const departSeat = (seat, to) => [...(samePoint(seat.via, seat.stand) ? [] : [seat.via]), ...lanePath(seat.via, to)];
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -728,11 +747,26 @@ class Walker {
         const step = Math.min(dist, this.speed * dt);
         pos.x += (dx / dist) * step;
         pos.z += (dz / dist) * step;
+        if (this.crowd) this.avoid(dx / dist, dz / dist, dt);
         this.yaw = turn(this.yaw, Math.atan2(dx, dz), Math.min(1, dt * 10));
         moving = true;
       }
     }
     return moving;
+  }
+
+  avoid(fx, fz, dt) {
+    const pos = this.root.position;
+    for (const other of this.crowd()) {
+      if (other === this || !other.root.visible) continue;
+      const ox = pos.x - other.root.position.x, oz = pos.z - other.root.position.z;
+      const d = Math.hypot(ox, oz);
+      if (d > 0.62 || d < 1e-4 || ox * -fx + oz * -fz < -0.1 * d) continue;
+      const side = fx * oz - fz * ox >= 0 ? 1 : -1;
+      const push = (0.62 - d) * dt * 2.4;
+      pos.x += -fz * side * push;
+      pos.z += fx * side * push;
+    }
   }
 
   update(dt, t) {
@@ -759,7 +793,7 @@ class Walker {
     const c = this.c, st = this.st;
     const swing = Math.sin(st.phase) * 0.65 * st.walk;
     const breathe = Math.sin(t * 2.1 + this.seed) * (st.sleep ? 0.012 : 0.006);
-    c.hips.position.y = lerp(STAND_Y, SIT_Y, st.sit) + Math.abs(Math.sin(st.phase)) * 0.035 * st.walk + breathe;
+    c.hips.position.y = lerp(STAND_Y, this.sitY ?? SIT_Y, st.sit) + Math.abs(Math.sin(st.phase)) * 0.035 * st.walk + breathe;
     c.hips.position.z = -0.1 * st.sit;
     c.legs[0].rotation.x = lerp(swing, -1.45, st.sit);
     c.legs[1].rotation.x = lerp(-swing, -1.45, st.sit);
@@ -889,9 +923,10 @@ class Wanderer extends Walker {
   }
 
   moveTo(next) {
-    const current = this.spots[this.spot];
-    this.spot = next;
-    const target = this.spots[next];
+    const current = this.at || this.spots[this.spot];
+    const target = typeof next === 'number' ? this.spots[next] : next;
+    if (typeof next === 'number') this.spot = next;
+    this.at = target;
     const start = current.via || current.p;
     const end = target.via || target.p;
     const route = [];
@@ -910,7 +945,19 @@ class Wanderer extends Walker {
 }
 
 class Librarian extends Wanderer {
+  go() {
+    const visit = this.visits > 0 && Math.random() < 0.3 && this.pickVisit?.();
+    if (!visit) return super.go();
+    this.visits -= 1;
+    this.moveTo(visit);
+  }
+
   arrive(spot) {
+    if (spot.act === 'care') {
+      this.onCare?.();
+      this.wait = rand(2, 4);
+      return;
+    }
     if (spot.act !== 'shelf') {
       this.wait = rand(6, 12);
       return;
@@ -939,9 +986,12 @@ class Visitor extends Librarian {
     this.reading = false;
     this.seatedAt = null;
     this.wait = rand(0.5, 6);
+    this.stays = Math.floor(rand(3, 8));
+    this.away = 0;
   }
 
   go() {
+    if (this.away) return;
     if (this.seatedAt) {
       const s = this.seatedAt;
       this.seatedAt = null;
@@ -949,7 +999,8 @@ class Visitor extends Librarian {
       this.tweenTo({ x: s.p[0], z: s.p[1], sit: 0 }, 0.9, () => this.go());
       return;
     }
-    const free = this.spots.map((_, i) => i).filter((i) => i !== this.spot && !this.taken.has(i));
+    if (--this.stays <= 0) return this.exit();
+    const free = this.spots.map((_, i) => i).filter((i) => i !== this.spot && !this.taken.has(i) && !this.reserved?.has(i));
     if (!free.length) {
       this.wait = rand(2, 4);
       return;
@@ -986,7 +1037,40 @@ class Visitor extends Librarian {
     }
   }
 
+  exit() {
+    const from = this.at || this.spots[this.spot];
+    this.taken.delete(this.spot);
+    this.leaveSpot();
+    this.walkTo([...(from.via ? [from.via] : []), ...lanePath(from.via || from.p, INSIDE), OUTSIDE], () => {
+      this.root.visible = false;
+      this.away = rand(18, 55);
+    });
+  }
+
+  comeBack() {
+    const free = this.spots.map((_, i) => i).filter((i) => this.spots[i].act !== 'sit' && !this.taken.has(i) && !this.reserved?.has(i));
+    if (!free.length) {
+      this.away = rand(5, 12);
+      return;
+    }
+    const next = pick(free);
+    this.taken.add(next);
+    this.stays = Math.floor(rand(3, 8));
+    this.place(OUTSIDE[0], OUTSIDE[1], Math.PI / 2);
+    this.root.visible = true;
+    this.spot = next;
+    const target = this.spots[next];
+    this.at = target;
+    this.walkTo([INSIDE, ...lanePath(INSIDE, target.via || target.p), ...(target.via ? [target.p] : [])],
+      () => this.tweenTo({ yaw: target.face }, 0.5, () => this.arrive(target)));
+  }
+
   update(dt, t) {
+    if (this.away) {
+      this.away = Math.max(0, this.away - dt);
+      if (this.away) return;
+      this.comeBack();
+    }
     this.st.read = approach(this.st.read, this.reading ? 1 : 0, dt * 1.5);
     super.update(dt, t);
   }
@@ -1163,17 +1247,26 @@ class Avatar extends Walker {
     this.solids = solids;
     this.input = { x: 0, z: 0 };
     this.dest = null;
+    this.route = [];
     this.run = false;
     this.followers = new Set();
+  }
+
+  go(points) {
+    const [first, ...rest] = points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    this.dest = first || null;
+    this.route = rest;
   }
 
   move(dt) {
     const pos = this.root.position;
     let vx = this.input.x, vz = this.input.z;
-    if (vx || vz) this.dest = null;
-    else if (this.dest) {
+    if (vx || vz) {
+      this.dest = null;
+      this.route = [];
+    } else if (this.dest) {
       const dx = this.dest.x - pos.x, dz = this.dest.z - pos.z, d = Math.hypot(dx, dz);
-      if (d < 0.1) this.dest = null;
+      if (d < 0.1) this.dest = this.route.shift() || null;
       else {
         vx = dx / d;
         vz = dz / d;
@@ -1190,6 +1283,7 @@ class Avatar extends Walker {
     this.yaw = turn(this.yaw, Math.atan2(nx, nz), Math.min(1, dt * 12));
     if (Math.hypot(pos.x - ox, pos.z - oz) < step * 0.2) {
       this.dest = null;
+      this.route = [];
       return false;
     }
     const last = this.crumb;
@@ -1251,31 +1345,50 @@ class Reader extends Walker {
   seatNow() {
     const s = this.seat;
     this.place(s.x, s.z, s.yaw);
+    this.sitY = s.sitY;
     this.st.sit = 1;
     this.st.read = 1;
     this.seated = true;
   }
 
-  enter() {
+  sitDown() {
     const s = this.seat;
-    this.place(OUTSIDE[0], OUTSIDE[1], Math.PI / 2);
-    this.walkTo([INSIDE, [s.aisle, FRONT_LANE], [s.aisle, s.lane], [s.x, s.lane]], () => {
-      this.tweenTo({ yaw: s.yaw }, 0.35, () => {
-        this.tweenTo({ x: s.x, z: s.z, sit: 1 }, 0.85, () => { this.seated = true; });
-      });
+    this.sitY = s.sitY;
+    this.tweenTo({ yaw: s.yaw }, 0.35, () => {
+      this.tweenTo({ x: s.x, z: s.z, sit: 1 }, 0.85, () => { this.seated = true; });
     });
+  }
+
+  enter() {
+    this.place(OUTSIDE[0], OUTSIDE[1], Math.PI / 2);
+    this.walkTo([INSIDE, ...approachSeat(this.seat, INSIDE)], () => this.sitDown());
+  }
+
+  standUp(then) {
+    const s = this.seat;
+    const p = this.root.position;
+    this.seated = false;
+    if (this.st.sit > 0.05 || Math.hypot(p.x - s.stand[0], p.z - s.stand[1]) > 0.05) this.tweenTo({ x: s.stand[0], z: s.stand[1], sit: 0 }, 0.8, then);
+    else then();
+  }
+
+  moveSeat(index) {
+    if (this.leaving || index === this.seatIndex || !SEATS[index]) return;
+    const from = this.seat;
+    const arrived = this.seated;
+    this.standUp(() => {
+      this.seatIndex = index;
+      const route = arrived ? [...departSeat(from, this.seat.via), ...approachSeat(this.seat, this.seat.via)] : [INSIDE, ...approachSeat(this.seat, INSIDE)];
+      this.walkTo(route, () => this.sitDown());
+    });
+    if (!arrived) this.seatIndex = index;
   }
 
   leave(done) {
     if (this.leaving) return;
     this.leaving = true;
     const s = this.seat;
-    const out = () => this.walkTo([[s.aisle, s.lane], [s.aisle, FRONT_LANE], INSIDE, OUTSIDE], done);
-    if (this.st.sit > 0.05 || Math.abs(this.root.position.z - s.lane) > 0.05) {
-      this.tweenTo({ x: s.x, z: s.lane, sit: 0 }, 0.8, out);
-    } else {
-      out();
-    }
+    this.standUp(() => this.walkTo([...departSeat(s, INSIDE), OUTSIDE], done));
   }
 
   update(dt, t) {
@@ -1656,7 +1769,46 @@ function baseSolids() {
   disc(1.85, 7.9, 0.22);
   disc(8.3, 5.4, 0.4);
   disc(FOUNTAIN.x, FOUNTAIN.z, FOUNTAIN.r + 0.1);
+  for (const seat of SEATS) {
+    if (seat.kind === 'armchair') box(seat.x, seat.z, 0.92, 0.86);
+    else if (seat.kind === 'pouf') disc(seat.x, seat.z, 0.3);
+  }
+  for (const k of [-1, 1]) {
+    disc(k * 7.95, 8.5, 0.3);
+    disc(k * 7.95, 7.75, 0.2);
+  }
   return list;
+}
+
+function clearLine(solids, a, b) {
+  const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.2);
+  for (let i = 1; i <= n; i++) {
+    const k = i / n;
+    if (blocked(solids, a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 0.27)) return false;
+  }
+  return true;
+}
+
+function lanePoint(solids, p) {
+  let best = null, bestD = Infinity;
+  for (const q of [
+    ...H_LANES.map((l) => [clamp(p[0], -l.span, l.span), l.z]),
+    ...V_LANES.map((x) => [x, clamp(p[1], BACK_LANE, GARDEN_S)]),
+  ]) {
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < bestD && clearLine(solids, p, q)) {
+      best = q;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function routeTo(solids, from, to, via = lanePoint(solids, to)) {
+  if (clearLine(solids, from, to)) return [to];
+  const entry = lanePoint(solids, from);
+  if (!entry || !via) return [to];
+  return [entry, ...lanePath(entry, via), ...(samePoint(via, to) ? [] : [to])];
 }
 
 function blocked(solids, x, z, r) {
@@ -1928,15 +2080,15 @@ function buildSeasons(scene, refs) {
 
   const spring = group('spring');
   const stem = mat(0x4f8a3a, { roughness: 0.8 });
-  const tulips = [0xff5c8a, 0xffd23f, 0xff8a3d, 0xc77dff].map((c) => mat(c, { roughness: 0.5 }));
-  const cup = new THREE.SphereGeometry(0.07, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const tulips = [0xff5c8a, 0xffd23f, 0xff8a3d, 0xc77dff].map((c) => mat(c, { roughness: 0.5, side: THREE.DoubleSide }));
+  const cup = new THREE.LatheGeometry([[0, 0], [0.042, 0.012], [0.06, 0.045], [0.058, 0.085], [0.042, 0.118]].map(([x, y]) => new THREE.Vector2(x, y)), 9);
   const stalk = new THREE.CylinderGeometry(0.012, 0.012, 0.26, 5);
   for (const { tree } of refs.trees) {
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2, r = 0.24 + (k % 3) * 0.09;
       const x = tree.position.x + Math.cos(a) * r, z = tree.position.z + Math.sin(a) * r;
       add(spring, stalk, stem, [x, 0.7, z]);
-      add(spring, cup, tulips[k % tulips.length], [x, 0.86, z], 1, [Math.PI, 0, 0]);
+      add(spring, cup, tulips[k % tulips.length], [x, 0.815, z]);
     }
   }
 
@@ -1960,7 +2112,14 @@ function buildSeasons(scene, refs) {
   const wax = mat(0xf6efe2, { roughness: 0.6 });
   const clay = mat(0xb5653a, { roughness: 0.8 });
   const glassVase = mat(0x9fd3d8, { roughness: 0.15, transparent: true, opacity: 0.75 });
-  const petals = mat(0xffd23f, { roughness: 0.6, side: THREE.DoubleSide });
+  const petals = mat(0xffc93c, { roughness: 0.55, side: THREE.DoubleSide, emissive: 0x3a2400 });
+  const bloom = new THREE.Shape();
+  for (let i = 0; i <= 112; i++) {
+    const a = (i / 112) * Math.PI * 2, r = 0.03 + 0.045 * Math.abs(Math.cos(a * 7)) ** 0.7;
+    if (i) bloom.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else bloom.moveTo(r, 0);
+  }
+  const bloomGeo = new THREE.ShapeGeometry(bloom, 1);
   const seeds = mat(0x5a3a1c, { roughness: 0.9 });
   const leafMat = mat(0x4f8a3a, { roughness: 0.8, side: THREE.DoubleSide });
   const disc = new THREE.CylinderGeometry(1, 1, 1, 14);
@@ -1981,7 +2140,7 @@ function buildSeasons(scene, refs) {
       for (let i = 0; i < 4; i++) {
         const a = i * 1.7;
         add(g, stalk, stem, [x + Math.cos(a) * 0.03, y + 0.24, z + Math.sin(a) * 0.03], [1, 0.9, 1], [Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15]);
-        add(g, cup, tulips[i % tulips.length], [x + Math.cos(a) * 0.05, y + 0.37, z + Math.sin(a) * 0.05], 0.75, [Math.PI, 0, 0]);
+        add(g, cup, tulips[i % tulips.length], [x + Math.cos(a) * 0.05, y + 0.345, z + Math.sin(a) * 0.05], 0.75, [Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15]);
       }
     },
     summer(g, [x, y, z]) {
@@ -1992,11 +2151,8 @@ function buildSeasons(scene, refs) {
       head.position.set(x, y + 0.4, z + 0.01);
       head.rotation.x = -0.35;
       g.add(head);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        add(head, GEO.box, petals, [Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0], [0.045, 0.02, 0.006], [0, 0, a]);
-      }
-      add(head, disc, seeds, [0, 0, 0.004], [0.035, 0.012, 0.035], [Math.PI / 2, 0, 0]);
+      add(head, bloomGeo, petals);
+      add(head, disc, seeds, [0, 0, 0.006], [0.03, 0.012, 0.03], [Math.PI / 2, 0, 0]);
     },
     autumn(g, [x, y, z], big) {
       const k = big ? 1.3 : 1;
@@ -2290,7 +2446,7 @@ function buildReadingRoom(room, refs, m) {
     });
     cast(table);
   }
-  for (const s of SEATS) {
+  for (const s of SEATS.filter((seat) => seat.kind === 'table')) {
     const chair = new THREE.Group();
     chair.position.set(s.x, 0, s.z);
     room.add(chair);
@@ -2392,6 +2548,55 @@ function sofa(parent, x, z, yaw, width, m) {
   return g;
 }
 
+function pouf(parent, x, z, color, m) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  parent.add(g);
+  const velvet = mat(color, { roughness: 0.75 });
+  add(g, new THREE.CylinderGeometry(0.3, 0.27, 0.34, 28), velvet, [0, 0.2, 0]);
+  add(g, new THREE.SphereGeometry(0.3, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), velvet, [0, 0.37, 0], [1, 0.16, 1]);
+  add(g, new THREE.TorusGeometry(0.285, 0.022, 8, 32), mat(new THREE.Color(color).multiplyScalar(0.7).getHex(), { roughness: 0.7 }), [0, 0.37, 0], 1, [Math.PI / 2, 0, 0]);
+  add(g, GEO.low, m.brass, [0, 0.418, 0], [0.028, 0.012, 0.028]);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    add(g, GEO.cyl, m.darkWood, [Math.cos(a) * 0.19, 0.02, Math.sin(a) * 0.19], [0.025, 0.04, 0.025]);
+  }
+  blob(g, 0.8, 0.8);
+  cast(g);
+  return g;
+}
+
+function armchair(parent, x, z, yaw, m) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = yaw;
+  parent.add(g);
+  add(g, roundedBox(0.92, 0.3, 0.84, 0.07), m.cloth, [0, 0.26, 0]);
+  add(g, roundedBox(0.62, 0.11, 0.66, 0.05), m.cushion, [0, 0.46, 0.06]);
+  add(g, roundedBox(0.92, 0.82, 0.2, 0.08), m.cloth, [0, 0.74, -0.33]);
+  add(g, roundedBox(0.66, 0.34, 0.1, 0.05), m.cushion, [0, 0.72, -0.2]);
+  for (const k of [-1, 1]) {
+    add(g, roundedBox(0.17, 0.36, 0.82, 0.07), m.cloth, [k * 0.385, 0.5, 0.01]);
+    add(g, roundedBox(0.2, 0.42, 0.24, 0.08), m.cloth, [k * 0.37, 0.98, -0.3]);
+    for (const zz of [-0.32, 0.32]) add(g, GEO.cyl, m.darkWood, [k * 0.36, 0.05, zz], [0.035, 0.1, 0.035]);
+  }
+  blob(g, 1.2, 1.1);
+  cast(g);
+  return g;
+}
+
+function sideTable(parent, x, z, m, color) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  parent.add(g);
+  add(g, GEO.cyl, m.walnut, [0, 0.55, 0], [0.28, 0.04, 0.28]);
+  add(g, GEO.cyl, m.darkWood, [0, 0.27, 0], [0.04, 0.54, 0.04]);
+  add(g, GEO.cyl, m.darkWood, [0, 0.02, 0], [0.18, 0.04, 0.18]);
+  add(g, GEO.box, mat(color), [0.04, 0.6, 0], [0.22, 0.05, 0.16], [0, 0.5, 0]);
+  add(g, GEO.cyl, mat(0xf3ede2, { roughness: 0.3 }), [-0.12, 0.62, 0.06], [0.04, 0.08, 0.04]);
+  cast(g);
+}
+
 function floorLamp(parent, x, z, refs, m, poolTex) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
@@ -2455,11 +2660,22 @@ function buildLounge(room, refs, m) {
   }
 
   for (const [x, z] of [[-1.85, 4.7], [1.85, 7.9]]) floorLamp(room, x, z, refs, { brass: m.brass, shade }, poolTex);
+
+  const velvet = { cloth: mat(0x8a3a2e, { roughness: 0.7 }), cushion: mat(0x9c4636, { roughness: 0.75 }), darkWood: m.darkWood };
+  const moss = { cloth: mat(0x3d5c45, { roughness: 0.7 }), cushion: mat(0x4a6b52, { roughness: 0.75 }), darkWood: m.darkWood };
+  for (const seat of SEATS) {
+    if (seat.kind === 'armchair') armchair(room, seat.x, seat.z, seat.yaw, Math.abs(seat.x) > 5 ? moss : velvet);
+    else if (seat.kind === 'pouf') pouf(room, seat.x, seat.z, Math.abs(seat.x) > 5 ? 0x2f6f73 : 0xc98f2e, { brass: m.brass, darkWood: m.darkWood });
+  }
+  for (const k of [-1, 1]) {
+    sideTable(room, k * 7.95, 8.5, m, k < 0 ? 0xa44a3f : 0x355070);
+    floorLamp(room, k * 7.95, 7.75, refs, { brass: m.brass, shade }, poolTex);
+  }
 }
 
 const tr = (text, vars) => (typeof window.t === 'function' ? window.t(text, vars) : text);
 
-export function mount(container, labels, { onSelect, onMove } = {}) {
+export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onArrive } = {}) {
   const canvas = document.createElement('canvas');
   let renderer;
   try {
@@ -2477,7 +2693,8 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x000000, 30, 60);
-  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+  const FOV = 38, INDOOR_DIST = 13.5, INDOOR_PITCH = 0.58;
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 120);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   const fireLight = new THREE.PointLight(0xff9a4a, 26, 16, 1.5);
@@ -2524,6 +2741,120 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     return v;
   });
   const npcs = [librarian, ...pets, ...visitors];
+  const reserved = new Set();
+  const walkersNearby = () => [librarian, ...visitors, ...readers.values(), ...remotes.values(), ...(avatar ? [avatar] : [])];
+  for (const v of visitors) {
+    v.reserved = reserved;
+    v.crowd = walkersNearby;
+  }
+  librarian.crowd = walkersNearby;
+  librarian.visits = 0;
+  librarian.pickVisit = () => {
+    const seated = [...readers.values()].filter((r) => r.seated && !r.leaving && !r.strolling);
+    if (!seated.length) return null;
+    const s = pick(seated).seat;
+    const face = Math.atan2(s.x - s.stand[0], s.z - s.stand[1]);
+    const p = [s.stand[0] - Math.sin(face) * 0.35, s.stand[1] - Math.cos(face) * 0.35];
+    return { p, via: s.via, face, act: 'care' };
+  };
+  librarian.onCare = () => say(librarian, 'care');
+  function reserveSpots() {
+    reserved.clear();
+    for (const r of readers.values()) if (!r.leaving && r.seat.spot >= 0) reserved.add(r.seat.spot);
+    for (const v of visitors) {
+      if (!v.away && reserved.has(v.spot) && v.at === VISITOR_SPOTS[v.spot]) {
+        v.wait = 0;
+        v.stays = Math.max(v.stays, 2);
+        v.go();
+      }
+    }
+  }
+  let chatAt = 20;
+  function chatter(t) {
+    if (t < chatAt) return;
+    chatAt = t + rand(18, 34);
+    const sitting = visitors.filter((v) => v.seatedAt && !v.away);
+    for (const a of sitting) {
+      const b = sitting.find((o) => o !== a && Math.hypot(o.root.position.x - a.root.position.x, o.root.position.z - a.root.position.z) < 3.4);
+      if (!b) continue;
+      say(a, 'whisper');
+      setTimeout(() => { if (b.seatedAt) say(b, 'whisperBack'); }, 1900);
+      return;
+    }
+    if (sitting.length && Math.random() < 0.5) say(pick(sitting), 'visitor');
+  }
+  const seatMarks = new THREE.Group();
+  scene.add(seatMarks);
+  const markGeo = new THREE.TorusGeometry(0.3, 0.04, 8, 40);
+  const pinGeo = new THREE.ConeGeometry(0.11, 0.22, 16);
+  const hitGeo = new THREE.CylinderGeometry(0.55, 0.55, 1.6, 10);
+  const markMats = {
+    free: new THREE.MeshBasicMaterial({ color: 0x7fe0c4, transparent: true, opacity: 0.92, depthWrite: false }),
+    chosen: new THREE.MeshBasicMaterial({ color: 0xf2b85b, transparent: true, opacity: 1, depthWrite: false }),
+  };
+  const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  let freeSeats = new Set();
+  let nearSeat = null;
+  let pendingSeat = null;
+  const seatSpot = (s) => (blocked(refs.solid, s.stand[0], s.stand[1], 0.26) ? s.via : s.stand);
+  function trackSeats() {
+    if (!avatar) {
+      if (nearSeat !== null) onNear?.(nearSeat = null);
+      return;
+    }
+    const p = avatar.root.position;
+    if (pendingSeat !== null) {
+      const [x, z] = seatSpot(SEATS[pendingSeat]);
+      if (Math.hypot(p.x - x, p.z - z) < 0.45) {
+        const i = pendingSeat;
+        pendingSeat = null;
+        avatar.go([]);
+        onArrive?.(i);
+      } else if (!avatar.dest) {
+        pendingSeat = null;
+      }
+    }
+    let best = null, bestD = 1.35;
+    for (const i of freeSeats) {
+      const s = SEATS[i];
+      const d = Math.min(Math.hypot(p.x - s.stand[0], p.z - s.stand[1]), Math.hypot(p.x - s.x, p.z - s.z));
+      if (d < bestD) {
+        best = i;
+        bestD = d;
+      }
+    }
+    if (best !== nearSeat) onNear?.(nearSeat = best);
+  }
+  function showSeats(list, chosen) {
+    freeSeats = new Set(list || []);
+    seatMarks.clear();
+    for (const i of list || []) {
+      const s = SEATS[i];
+      if (!s) continue;
+      const g = new THREE.Group();
+      g.position.set(s.x, 0, s.z);
+      g.userData.seat = i;
+      const m = i === chosen ? markMats.chosen : markMats.free;
+      const ring = add(g, markGeo, m, [0, 1.32, 0], 1, [Math.PI / 2, 0, 0]);
+      ring.renderOrder = 5;
+      const pin = add(g, pinGeo, m, [0, 1.12, 0], 1, [Math.PI, 0, 0]);
+      pin.renderOrder = 5;
+      add(g, hitGeo, hitMat, [0, 0.8, 0]);
+      g.userData.chosen = i === chosen;
+      seatMarks.add(g);
+    }
+    kick();
+  }
+  function pickSeat(x, y) {
+    if (!seatMarks.children.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObjects(seatMarks.children, true)[0];
+    let o = hit?.object;
+    while (o && o.parent !== seatMarks) o = o.parent;
+    return o ? o.userData.seat : null;
+  }
   const SAYINGS = {
     librarian: ['Тише, здесь читают 🤫', 'Новые книги — у окна', 'Хороший выбор!', 'Не забудьте закладку 📑'],
     pet: ['Мур-мур 💛', 'Мяу!', 'Почешите за ушком', '…zzz'],
@@ -2531,6 +2862,9 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     librarianHi: ['Добро пожаловать в зал!', 'Загляните в атриум — там фонтан', 'Ищете что-то почитать?'],
     petHi: ['Мяу? 🐾', 'Мрр…', 'Мяу! Погладишь?'],
     visitorHi: ['Привет! 👋', 'О, привет!', 'Тоже любите читать?'],
+    care: ['Приятного чтения 📖', 'Как вам книга?', 'Если нужна закладка — подходите', 'Не забывайте делать перерывы'],
+    whisper: ['Смотри, какая цитата', 'Посоветуешь что-нибудь?', 'Здесь так уютно', 'Я почти дочитал главу'],
+    whisperBack: ['Тсс… 🤫', 'Запиши её!', 'Потом расскажу', 'Ага, очень'],
     follow: ['Мяу! Пойду с тобой 🐾', 'Мрр, веди!'],
     shush: ['Тише, не бегайте 🤫'],
     fountain: ['Загадайте желание ✨'],
@@ -2582,13 +2916,19 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     height = Math.max(1, container.clientHeight);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.updateProjectionMatrix();
     const portrait = camera.aspect < 1;
     const fit = portrait ? 8.6 : 20;
     home.pitch = portrait ? 0.74 : 0.46;
     home.target.set(0, portrait ? 0.7 : 1.2, portrait ? -0.6 : -0.9);
-    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+    camera.fov = FOV;
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * camera.aspect);
     baseDist = clamp(fit / 2 / Math.tan(half), 9, 34);
+    if (!portrait && baseDist > INDOOR_DIST) {
+      baseDist = INDOOR_DIST;
+      home.pitch = INDOOR_PITCH;
+      camera.fov = Math.min(64, THREE.MathUtils.radToDeg(2 * Math.atan(fit / 2 / INDOOR_DIST / camera.aspect)));
+    }
+    camera.updateProjectionMatrix();
     scene.fog.near = baseDist + fogBase[0];
     scene.fog.far = baseDist + fogBase[1];
     if (!focus) {
@@ -2679,18 +3019,30 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
         readers.set(info.id, r);
         scene.add(r.root);
         if (instant) r.seatNow();
-        else r.enter();
+        else if (info.mine && avatar) {
+          const p = avatar.root.position;
+          r.place(p.x, p.z, avatar.yaw);
+          r.walkTo([seatSpot(r.seat), r.seat.stand], () => r.sitDown());
+        } else r.enter();
         fillLabel(makeLabel(info.id), info);
         if (info.mine) {
           addMarker(r);
           if (!instant && mineId !== info.id) setFocus(r);
         }
       }
+      if (info.seat !== r.seatIndex) {
+        if (r.strolling || info.strolling) {
+          r.seatIndex = info.seat;
+          r.seatNow();
+        } else r.moveSeat(info.seat);
+      }
       r.online = info.online;
       r.strolling = !!info.strolling;
       fillLabel(labelFor.get(info.id), info);
       if (info.mine) mineId = info.id;
     }
+    librarian.visits = Math.min(3, readers.size);
+    reserveSpots();
   }
 
   function setFocus(actor) {
@@ -2712,7 +3064,7 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     const rect = canvas.getBoundingClientRect();
     pointer.set(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const list = [...actors(), ...npcs];
+    const list = [...actors(), ...npcs].filter((a) => a.root.visible);
     const hits = raycaster.intersectObjects(list.map((a) => a.root), true);
     if (!hits.length) {
       if (raycaster.intersectObjects(refs.fire, true).length) flare = 1;
@@ -2736,16 +3088,19 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
   let moved = 0;
   let pinch = 0;
   canvas.style.touchAction = 'pan-y';
+  const looking = () => pointers.size > 0;
   canvas.addEventListener('pointerdown', (e) => {
+    container.classList.add('touched');
+    if (stickZone(e)) return startStick(e);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved = 0;
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = Math.hypot(a.x - b.x, a.y - b.y);
     }
-    container.classList.add('touched');
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId === pad.id) return moveStick(e);
     const p = pointers.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -2763,43 +3118,56 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
       moved = 99;
     }
   });
+  function tap(x, y) {
+    const seat = pickSeat(x, y);
+    if (seat !== null) {
+      onSeat?.(seat);
+      return;
+    }
+    const actor = pickActor(x, y);
+    const id = actor && [...readers].find(([, r]) => r === actor)?.[0];
+    if (actor === avatar && avatar) return avatar.poke();
+    if (actor instanceof Remote) {
+      actor.poke();
+      if (actor.reader && readers.has(actor.reader)) onSelect?.(actor.reader);
+      return;
+    }
+    if (actor && !id) {
+      actor.poke();
+      if (avatar && actor instanceof Pet && actor.follow(avatar, elapsed)) return say(actor, 'follow');
+      say(actor, kindOf(actor));
+      return;
+    }
+    if (id === mineId && id) {
+      actor.poke();
+      return;
+    }
+    if (id) {
+      if (!avatar) setFocus(actor);
+      onSelect?.(id);
+      return;
+    }
+    if (avatar && raycaster.ray.intersectPlane(ground, groundHit) && !blocked(refs.solid, groundHit.x, groundHit.z, 0.26)) {
+      const p = avatar.root.position;
+      avatar.go(routeTo(refs.solid, [p.x, p.z], [groundHit.x, groundHit.z]));
+      destMark.position.set(groundHit.x, 0.03, groundHit.z);
+      destMark.material.opacity = 0.9;
+      return;
+    }
+    if (!avatar) setFocus(null);
+  }
   const release = (e) => {
+    if (e.pointerId === pad.id) {
+      const quick = e.type === 'pointerup' && Math.hypot(e.clientX - pad.x0, e.clientY - pad.y0) < 8 && performance.now() - pad.at < 350;
+      endStick();
+      if (quick) tap(e.clientX, e.clientY);
+      return;
+    }
     if (!pointers.has(e.pointerId)) return;
     const single = pointers.size === 1;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = 0;
-    if (single && moved < 8 && e.type === 'pointerup' && performance.now() - resizedAt > 500) {
-      const actor = pickActor(e.clientX, e.clientY);
-      const id = actor && [...readers].find(([, r]) => r === actor)?.[0];
-      if (actor === avatar && avatar) return avatar.poke();
-      if (actor instanceof Remote) {
-        actor.poke();
-        if (actor.reader && readers.has(actor.reader)) onSelect?.(actor.reader);
-        return;
-      }
-      if (actor && !id) {
-        actor.poke();
-        if (avatar && actor instanceof Pet && actor.follow(avatar, elapsed)) return say(actor, 'follow');
-        say(actor, kindOf(actor));
-        return;
-      }
-      if (id === mineId && id) {
-        actor.poke();
-        return;
-      }
-      if (id) {
-        if (!avatar) setFocus(actor);
-        onSelect?.(id);
-        return;
-      }
-      if (avatar && raycaster.ray.intersectPlane(ground, groundHit) && !blocked(refs.solid, groundHit.x, groundHit.z, 0.26)) {
-        avatar.dest = groundHit.clone();
-        destMark.position.set(groundHit.x, 0.03, groundHit.z);
-        destMark.material.opacity = 0.9;
-        return;
-      }
-      if (!avatar) setFocus(null);
-    }
+    if (single && moved < 8 && e.type === 'pointerup' && performance.now() - resizedAt > 500) tap(e.clientX, e.clientY);
   };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
@@ -2859,11 +3227,12 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
   stick.innerHTML = '<i></i>';
   container.append(stick);
   const knob = stick.firstChild;
-  let stickId = null;
+  const STICK_R = 58;
+  const pad = { id: null, x: 0, y: 0, x0: 0, y0: 0, at: 0 };
+  let runLock = false;
   function moveStick(e) {
-    const r = stick.getBoundingClientRect();
-    const R = r.width / 2, max = R * 0.62;
-    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+    const max = STICK_R * 0.62;
+    let dx = e.clientX - pad.x, dy = e.clientY - pad.y;
     const d = Math.hypot(dx, dy);
     if (d > max) {
       dx *= max / d;
@@ -2873,23 +3242,33 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     joy.y = dy / max;
     knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
   }
-  stick.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    stickId = e.pointerId;
-    stick.setPointerCapture(e.pointerId);
+  function startStick(e) {
+    const r = container.getBoundingClientRect();
+    pad.id = e.pointerId;
+    pad.x0 = e.clientX;
+    pad.y0 = e.clientY;
+    pad.at = performance.now();
+    pad.x = clamp(e.clientX, r.left + STICK_R + 6, r.right - STICK_R - 6);
+    pad.y = clamp(e.clientY, r.top + STICK_R + 6, r.bottom - STICK_R - 6);
+    stick.style.left = `${(pad.x - r.left - STICK_R).toFixed(1)}px`;
+    stick.style.top = `${(pad.y - r.top - STICK_R).toFixed(1)}px`;
+    stick.style.bottom = 'auto';
     stick.classList.add('on');
+    container.classList.add('steered');
+    canvas.setPointerCapture?.(e.pointerId);
     moveStick(e);
-  });
-  stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });
-  const endStick = (e) => {
-    if (e.pointerId !== stickId) return;
-    stickId = null;
+  }
+  function endStick() {
+    pad.id = null;
     joy.x = joy.y = 0;
     knob.style.transform = '';
     stick.classList.remove('on');
+  }
+  const stickZone = (e) => {
+    if (!avatar || e.pointerType === 'mouse' || pad.id !== null) return false;
+    const r = container.getBoundingClientRect();
+    return e.clientX < r.left + r.width * 0.5 && e.clientY > r.top + r.height * 0.3;
   };
-  stick.addEventListener('pointerup', endStick);
-  stick.addEventListener('pointercancel', endStick);
   const sent = { x: Infinity, z: Infinity, yaw: Infinity };
 
   function steer() {
@@ -2903,10 +3282,16 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
       f /= len;
       r /= len;
     }
+    if (len > 0.05) pendingSeat = null;
     const sy = Math.sin(view.yaw), cy = Math.cos(view.yaw);
     avatar.input.x = -sy * f + cy * r;
     avatar.input.z = -cy * f - sy * r;
-    avatar.run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.x, joy.y) > 0.96;
+    avatar.run = runLock || keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.x, joy.y) > 0.96;
+    const lead = clamp(f, 0, 1);
+    if (lead > 0.05 && !looking()) {
+      const behind = Math.atan2(-avatar.input.x, -avatar.input.z);
+      goal.yaw = turn(goal.yaw, behind, Math.min(1, 0.022 * lead * (avatar.run ? 1.5 : 1)));
+    }
   }
 
   function notice(t) {
@@ -2976,6 +3361,14 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     }
     for (const r of remotes.values()) r.update(dt, t);
     animateGarden(dt, t);
+    chatter(t);
+    trackSeats();
+    seatMarks.children.forEach((g, k) => {
+      const bob = Math.sin(t * 3 + k) * 0.05;
+      g.children[0].position.y = 1.32 + bob;
+      g.children[1].position.y = 1.12 + bob;
+      g.children[0].scale.setScalar(g.userData.chosen ? 1.15 + Math.sin(t * 5) * 0.08 : 1);
+    });
     for (const n of npcs) n.update(dt, t);
     for (const r of readers.values()) {
       r.update(dt, t);
@@ -3107,11 +3500,14 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
     scene.remove(avatar.root);
     avatar = null;
     keys.clear();
-    joy.x = joy.y = 0;
+    endStick();
+    runLock = false;
+    container.classList.remove('steered');
     for (const n of npcs) if (!n.following) n.attend = null;
     container.classList.remove('walking');
     canvas.style.touchAction = 'pan-y';
-    setFocus(null);
+    const mine = mineId && readers.get(mineId);
+    setFocus(mine && !mine.leaving ? mine : null);
     goal.pitch = home.pitch;
   }
 
@@ -3123,8 +3519,15 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
       avatar = new Avatar(info.character, info.name, refs.solid);
       shadowed(avatar.root);
       const seat = info.fromSeat && readers.get(mineId)?.seat;
-      if (seat) avatar.place(seat.x, seat.lane, seat.yaw);
-      else avatar.place(INSIDE[0] + 0.6, FRONT_LANE, Math.PI / 2);
+      if (seat) {
+        const [sx, sz] = blocked(refs.solid, seat.stand[0], seat.stand[1], 0.26) ? seat.via : seat.stand;
+        avatar.place(sx, sz, seat.yaw + Math.PI);
+        if (seat.kind === 'table') {
+          const exit = (seat.x < 0 ? -1 : 1) * AISLE;
+          avatar.go([[exit, sz]]);
+          avatar.yaw = Math.atan2(exit - sx, 0);
+        }
+      } else avatar.place(INSIDE[0] + 0.6, FRONT_LANE, Math.PI / 2);
       scene.add(avatar.root);
       sent.x = sent.z = sent.yaw = Infinity;
       container.classList.add('walking');
@@ -3147,6 +3550,31 @@ export function mount(container, labels, { onSelect, onMove } = {}) {
       return seasons.key;
     },
     unwalk: dropRemote,
+    seats: showSeats,
+    walkToSeat(i) {
+      const s = SEATS[i];
+      if (!avatar || !s) return false;
+      const [x, z] = seatSpot(s);
+      const p = avatar.root.position;
+      avatar.go(routeTo(refs.solid, [p.x, p.z], [x, z], s.via));
+      destMark.position.set(x, 0.03, z);
+      destMark.material.opacity = 0.9;
+      pendingSeat = i;
+      kick();
+      return true;
+    },
+    lookAtSeat(i) {
+      const s = SEATS[i];
+      if (!s || avatar) return;
+      setFocus(null);
+      goal.target.set(s.x, 0.6, s.z);
+      goal.dist = Math.min(baseDist, 11);
+      kick();
+    },
+    setRun(on) {
+      runLock = !!on;
+      return runLock;
+    },
     anchor(id) {
       const actor = id === 'me' ? avatar || readers.get(mineId) : readers.get(id) || remotes.get(id);
       if (!actor || !actor.root.visible) return null;
