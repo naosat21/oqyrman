@@ -322,7 +322,6 @@ function renderAuthMode() {
   });
   $('#nameField').hidden = !reg;
   $('#confirmField').hidden = !reg;
-  $('#pwSafe').hidden = !reg;
   $('#pwHint').hidden = !reg;
   $('#authSubmitText').textContent = t(reg ? 'Создать аккаунт' : 'Войти');
   $('#forgotBtn').hidden = reg || !authConfig?.password_reset;
