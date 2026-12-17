@@ -108,8 +108,8 @@ function detectCorners(source, kind, onStatus = () => {}) {
       resolve(pts && pts.map(([x, y]) => [x / s, y / s]));
     }
     function onMsg({ data }) {
-      if (data.type === 'loading') onStatus('Загружаю поиск краёв (~8 МБ)…');
-      if (data.type === 'ready') onStatus('Ищу края книги…');
+      if (data.type === 'loading') onStatus('Загрузка модуля поиска краёв (~8 МБ)…');
+      if (data.type === 'ready') onStatus('Поиск краёв книги…');
       if (data.id === id) done(data.pts);
     }
     w.addEventListener('message', onMsg);

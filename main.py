@@ -156,7 +156,7 @@ async def validation_error(_: Request, exc: RequestValidationError):
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     if request.method in UNSAFE_METHODS and not same_origin(request):
-        response = JSONResponse({"detail": "Запрос с чужого сайта отклонён"}, status_code=403)
+        response = JSONResponse({"detail": "Запрос со стороннего сайта отклонён"}, status_code=403)
     else:
         response = await call_next(request)
     for key, value in SECURITY_HEADERS.items():

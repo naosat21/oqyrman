@@ -616,7 +616,7 @@ function renderSearch() {
         <img src="${esc(thumbOf(b).url)}" alt="" loading="lazy">
         <span class="cell-label"><b>${esc(b.title || t('Без названия'))}</b><small>${esc([b.author, names.get(b.shelf_id)].filter(Boolean).join(' · '))}</small></span>
         ${icon('chev')}</button></li>`).join('')
-    : `<li class="search-empty">${icon('search')}<b>${esc(t('Ничего не найдено'))}</b><small>${esc(t('Попробуйте другое название или автора'))}</small></li>`;
+    : `<li class="search-empty">${icon('search')}<b>${esc(t('Ничего не найдено'))}</b><small>${esc(t('Попробуйте другое название или имя автора'))}</small></li>`;
 }
 
 function cancelSearch() {
@@ -717,7 +717,7 @@ function renderShelves(dropId) {
     let used = 0;
     if (!list.length) {
       shelf.classList.add('is-empty');
-      shelf.insertAdjacentHTML('beforeend', `<button class="shelf-hint" data-add="${s.id}">${icon(books.length ? 'arrange' : 'camera')}<span>${esc(t(books.length ? 'Перетащите сюда книгу или добавьте новую' : 'Нажмите «+», сфотографируйте корешок, потом обложку.'))}</span></button>`);
+      shelf.insertAdjacentHTML('beforeend', `<button class="shelf-hint" data-add="${s.id}">${icon(books.length ? 'arrange' : 'camera')}<span>${esc(t(books.length ? 'Перетащите сюда книгу или добавьте новую' : 'Нажмите «+» и сфотографируйте корешок, затем обложку.'))}</span></button>`);
     }
     for (const book of list) {
       const { face, img, w, h } = bookSize(book, H, rowWidth - (faceOf(book) === 'cover' ? 16 : 0));
@@ -979,7 +979,7 @@ async function shelfMenu(s) {
     const n = shelfBooks(s.id).length;
     const ok = await ask(t('Удалить полку?'), n
       ? t('Книги с неё переедут на полку «{name}».', { name: shelfTitle(target) })
-      : t('Полка пустая, книги не пострадают.'), t('Удалить'));
+      : t('На полке нет книг.'), t('Удалить'));
     if (!ok) return;
     try {
       await api.deleteShelf(s.id);
@@ -1257,7 +1257,7 @@ async function openCamera() {
   renderCamUI();
   show($('#camera'));
   if (stream) return;
-  if (!navigator.mediaDevices?.getUserMedia) return camFallback(t('Камера в браузере недоступна. Снимите системной камерой.'));
+  if (!navigator.mediaDevices?.getUserMedia) return camFallback(t('Камера в браузере недоступна. Воспользуйтесь системной камерой.'));
   try {
     const s = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
@@ -1270,8 +1270,8 @@ async function openCamera() {
     $('#shutter').disabled = false;
   } catch (err) {
     camFallback(err.name === 'NotAllowedError'
-      ? t('Нет доступа к камере. Разрешите его в настройках браузера или снимите системной камерой.')
-      : t('Не удалось включить камеру. Снимите системной камерой или выберите фото.'));
+      ? t('Нет доступа к камере. Разрешите доступ в настройках браузера или воспользуйтесь системной камерой.')
+      : t('Не удалось включить камеру. Воспользуйтесь системной камерой или выберите фото.'));
   }
 }
 
@@ -1360,7 +1360,7 @@ for (const input of [$('#fileCamera'), $('#fileGallery')]) {
     const file = input.files[0];
     input.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) return toast(t('Это не изображение'), { ok: false });
+    if (!file.type.startsWith('image/')) return toast(t('Файл не является изображением'), { ok: false });
     try {
       const c = await fileToCanvas(file);
       stopCamera();
@@ -1533,10 +1533,10 @@ function setPill(state, text, hideAfter) {
 async function runDetect() {
   const session = ++ed.session;
   ed.touched = false;
-  setPill('busy', t('Ищу края книги…'));
+  setPill('busy', t('Поиск краёв книги…'));
   const pts = await detectCorners(photo, flowKind(), (msg) => session === ed.session && setPill('busy', t(msg)));
   if (session !== ed.session || $('#editor').hidden) return;
-  if (!pts) return setPill('warn', t('Не нашёл края, поправьте рамку'), 3500);
+  if (!pts) return setPill('warn', t('Края не найдены — поправьте рамку'), 3500);
   if (ed.touched) return setPill(null);
   haptic();
   animatePts(orderCorners(pts));
@@ -1548,7 +1548,7 @@ $('#noCrop').onclick = () => finishStep([[0, 0], [photo.width, 0], [photo.width,
 
 function setBusy(busy) {
   $('#confirm').disabled = $('#noCrop').disabled = busy;
-  $('small', $('#confirm')).textContent = t(busy ? 'Сохраняю…' : 'Готово');
+  $('small', $('#confirm')).textContent = t(busy ? 'Сохранение…' : 'Готово');
 }
 
 async function finishStep(quad) {
@@ -1964,7 +1964,7 @@ let allNotes = [], allKind = '';
 
 let notesLoaded = false;
 async function loadAllNotes() {
-  if (!notesLoaded) $('#allNotes').innerHTML = `<li class="notes-empty">${t('Загружаю…')}</li>`;
+  if (!notesLoaded) $('#allNotes').innerHTML = `<li class="notes-empty">${t('Загрузка…')}</li>`;
   try {
     allNotes = await api.allNotes();
     notesLoaded = true;
@@ -2027,7 +2027,7 @@ function renderProfile() {
     + stat(t('Серия, дн.'), '–', 'flame', 'orange', 'statStreak') + stat(t('Минут'), '–', 'clock', 'teal', 'statMinutes');
   const idleMin = Math.round(idle.limit / 60000);
   $('#idleValue').textContent = t('{n} мин', { n: idleMin });
-  $('#idleNote').textContent = t('Сессия закроется после {n} минут без активности.', { n: idleMin });
+  $('#idleNote').textContent = t('Сессия завершится после {n} минут бездействия.', { n: idleMin });
   $('#pwRow').hidden = !me.has_password;
   $('#sessionsValue').textContent = '';
   $('#profileNameInput').value = me.name || '';
@@ -2185,12 +2185,12 @@ function checkIdle() {
   const now = Date.now();
   const reading = Boolean(hall.me);
   if (!reading && now - idle.lastInput >= idle.limit) {
-    signOut(t('Сессия завершена из-за неактивности'));
+    signOut(t('Сессия завершена из-за бездействия'));
     return;
   }
   if (now - idle.lastPing >= IDLE_PING && (reading || idle.lastInput > idle.lastPing)) {
     idle.lastPing = now;
-    api.me().catch((e) => { if (e.status === 401) signOut(t('Сессия завершена из-за неактивности')); });
+    api.me().catch((e) => { if (e.status === 401) signOut(t('Сессия завершена из-за бездействия')); });
   }
 }
 
@@ -2267,7 +2267,7 @@ function hallSend(msg) {
     hall.ws.send(JSON.stringify(msg));
     return true;
   }
-  toast(t('Нет связи с залом, переподключаюсь…'), { ok: false });
+  toast(t('Нет связи с залом. Переподключение…'), { ok: false });
   hallConnect();
   return false;
 }
@@ -2686,7 +2686,7 @@ function renderHallPanel() {
     <div class="hall-go">
       <div class="seg" id="durSeg">${hall.durations.map((d) =>
         `<button data-min="${d}" class="${d === hall.minutes ? 'on' : ''}">${t('{n} мин', { n: d })}</button>`).join('')}</div>
-      <button id="readBtn" class="btn primary"${hall.ready ? '' : ' disabled'}>${icon('flame')}${t(hall.ready ? 'Читать' : 'Подключаюсь…')}</button>
+      <button id="readBtn" class="btn primary"${hall.ready ? '' : ' disabled'}>${icon('flame')}${t(hall.ready ? 'Читать' : 'Подключение…')}</button>
     </div>`;
   $('#pickBooks').onclick = (e) => {
     const b = e.target.closest('.pick');
