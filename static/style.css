@@ -115,7 +115,7 @@ body {
 }
 [hidden] { display: none !important; }
 button, input, textarea { font: inherit; color: inherit; }
-input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus, input:autofill { -webkit-text-fill-color: var(--text); caret-color: var(--text); transition: background-color 600000s 0s, color 600000s 0s; }
+:is(input, textarea, select):is(:-webkit-autofill, :autofill), :is(input, textarea, select):is(:-webkit-autofill, :autofill):is(:hover, :focus, :active) { -webkit-text-fill-color: var(--text); caret-color: var(--text); transition: background-color 600000s 0s, color 600000s 0s; }
 .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .ic.big { width: 40px; height: 40px; stroke-width: 1.6; }
 
