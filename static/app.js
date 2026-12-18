@@ -3114,8 +3114,9 @@ function setHallFull(on) {
   $('#hallFull span').textContent = t(on ? 'Свернуть' : 'Экран');
   $('#hallFull use').setAttribute('href', on ? '#i-shrink' : '#i-expand');
   if (on) {
-    const request = room.requestFullscreen || room.webkitRequestFullscreen;
-    if (request && !fsElement()) Promise.resolve(request.call(room, { navigationUI: 'hide' })).catch(() => {});
+    const page = document.documentElement;
+    const request = page.requestFullscreen || page.webkitRequestFullscreen;
+    if (request && !fsElement()) Promise.resolve(request.call(page, { navigationUI: 'hide' })).catch(() => {});
   } else if (fsElement()) {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
     Promise.resolve(exit.call(document)).catch(() => {});
