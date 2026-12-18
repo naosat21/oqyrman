@@ -882,6 +882,10 @@ input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); height
 .room.is-full .h3-dock { bottom: calc(12px + env(safe-area-inset-bottom)); }
 .room.is-full .h3-hint { top: calc(12px + env(safe-area-inset-top)); }
 html.hall-full, html.hall-full body { overflow: hidden; overscroll-behavior: none; }
+html.hall-full .overlay { z-index: 80; }
+html.hall-full #menu { z-index: 85; }
+html.hall-full .overlay.center { z-index: 90; }
+html.hall-full .toast { z-index: 95; }
 
 .hall-loader, .hall-fallback { display: none; }
 .room.is-failed .hall-fallback { display: grid; place-items: center; min-height: 220px; margin: 0; padding: 24px; text-align: center; color: var(--muted); font-size: 14px; }

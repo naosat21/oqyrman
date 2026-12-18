@@ -1,4 +1,4 @@
-const CACHE = 'oqyrman-v53';
+const CACHE = 'oqyrman-v54';
 const DATA = 'oqyrman-data';
 const MEDIA = 'oqyrman-media';
 const CV_CACHE = 'opencv-4.10.0';
