@@ -49,14 +49,16 @@ const TABLES = [{ z: 1.0, lane: MID_LANE }, { z: -1.75, lane: REAR_LANE }];
 const BOOK_COLORS = ['#8c2f39', '#2f5d62', '#d4a373', '#3d405b', '#6b705c', '#b56576', '#e0a458', '#355070', '#a44a3f', '#588157', '#c9b79c', '#264653'];
 const THEMES = {
   dark: {
-    bg: 0x0b0d11, outside: 0x0d0f13, wall: 0x31443d, wingWall: 0x5a626c, wingFloor: 0xa29d95, wainscot: 0x4a2f1d, sky: 0x9c8a78, ground: 0x2e2016, hemi: 0.95,
+    bg: 0x0b0d11, outside: 0x0d0f13, wall: 0x31443d, wainscot: 0x4a2f1d, sky: 0x9c8a78, ground: 0x2e2016, hemi: 0.95,
     sun: 0xffc890, sunI: 0.7, fire: 34, lamp: 11, glass: 0x1a2c52, glassI: 0.8, floor: 0xd8c6b2,
     env: 0.45, beam: 0.05, pool: 0.38, exposure: 1.15, fog: [14, 46],
+    modern: { wall: 0x59616b, wainscot: 0x2f3338, floor: 0xa9a59e },
   },
   light: {
-    bg: 0xcfc4b1, outside: 0xbfb29b, wall: 0xa7b59e, wingWall: 0xe9e7e2, wingFloor: 0xffffff, wainscot: 0x7c5434, sky: 0xfbf8f0, ground: 0x8f7a66, hemi: 1.25,
+    bg: 0xcfc4b1, outside: 0xbfb29b, wall: 0xa7b59e, wainscot: 0x7c5434, sky: 0xfbf8f0, ground: 0x8f7a66, hemi: 1.25,
     sun: 0xfff1d6, sunI: 2.6, fire: 8, lamp: 1.2, glass: 0x9cc8e6, glassI: 0.55, floor: 0xffffff,
     env: 0.7, beam: 0.2, pool: 0.12, exposure: 1.0, fog: [18, 60],
+    modern: { wall: 0xe9e7e2, wainscot: 0xcfcbc4, floor: 0xffffff },
   },
 };
 const ARCADE_CASES = [[0, 2.6], [2.65, 2.5], [7.4, 2.4], [11.4, 2.4]];
@@ -172,7 +174,7 @@ const SEATS = [
   ...[-6.8, -3.6, 3.6, 6.8].map((x) => ({ kind: 'armchair', x, z: 8.35, yaw: 0, stand: [x, SOUTH_LANE], via: [x, SOUTH_LANE] })),
   spotSeat('garden', -2.9, 15, 0.8), spotSeat('garden', 2.9, 15, 0.8),
   ...BENCHES.flatMap((b) => [18.6, 19.8, 21.0, 24.0, 25.2, 26.4].map((x) => ({
-    kind: 'laptop', x, z: b.z - 0.74, yaw: 0, stand: [x, b.lane], via: [x, b.lane], exit: wingLane(x), wing: true,
+    kind: 'desk', x, z: b.z - 0.74, yaw: 0, stand: [x, b.lane], via: [x, b.lane], exit: wingLane(x), wing: true,
   }))),
   ...[[19.0, 1], [21.0, -1], [24.0, 1], [26.0, -1]].map(([x, k]) => ({
     kind: 'pouf', x, z: 6.0, yaw: k * Math.PI / 2, stand: [x - k * 0.7, 6.0], via: [wingLane(x - k * 0.7), 6.0], sitY: POUF_Y, wing: true,
@@ -1482,7 +1484,12 @@ function buildRoom(scene, refs) {
       g.fillRect(0, y, w, 2);
     }
   }, [8, Math.round((5 * D) / 18)]);
-  refs.floor = mat(0xffffff, { map: floorTex, roughness: 0.38, envMapIntensity: 1.2 });
+  const look = refs.look = { swaps: [], only: { classic: [], modern: [] } };
+  const swap = (material, modern) => restyle(look, material, modern);
+  const show = (style, obj) => only(look, style, obj);
+  const kit = modernKit();
+  refs.floor = swap(mat(0xffffff, { map: floorTex, roughness: 0.38, envMapIntensity: 1.2 }), { map: concreteTexture([HALF_W / 2, D / 4]), roughness: 0.3 });
+  refs.floors = [refs.floor];
   add(room, GEO.plane, refs.floor, [0, 0, CZ], [HALF_W * 2, D, 1], [-Math.PI / 2, 0, 0]);
 
   const rugTex = canvasTexture(512, 288, (g, w, h) => {
@@ -1513,8 +1520,8 @@ function buildRoom(scene, refs) {
     g.ellipse(w / 2, h / 2, 44, 24, 0, 0, Math.PI * 2);
     g.fill();
   });
-  add(room, GEO.plane, mat(0xffffff, { map: rugTex }), [0, 0.006, -0.4], [13.5, 6.2, 1], [-Math.PI / 2, 0, 0]);
-  add(room, new THREE.CircleGeometry(1, 40), mat(0x2f4f4a), [0, 0.007, -4.9], [2.4, 1.1, 1], [-Math.PI / 2, 0, 0]);
+  add(room, GEO.plane, swap(mat(0xffffff, { map: rugTex }), { map: stripeRugTexture() }), [0, 0.006, -0.4], [13.5, 6.2, 1], [-Math.PI / 2, 0, 0]);
+  add(room, new THREE.CircleGeometry(1, 40), swap(mat(0x2f4f4a), { color: 0x9aa3a6 }), [0, 0.007, -4.9], [2.4, 1.1, 1], [-Math.PI / 2, 0, 0]);
 
   const wallTex = canvasTexture(256, 256, (g, w, h) => {
     g.fillStyle = '#ffffff';
@@ -1541,10 +1548,37 @@ function buildRoom(scene, refs) {
   ground.userData.receive = false;
   refs.wainscot = mat(THEMES.dark.wainscot);
   const woodTex = grainTexture();
-  const wood = mat(0x8a5634, { map: woodTex, roughness: 0.5 });
-  const darkWood = mat(0x5a3520, { map: woodTex, roughness: 0.55 });
-  const walnut = mat(0x6e4127, { map: woodTex, roughness: 0.32, envMapIntensity: 1.3 });
-  const brass = mat(0xd4a94f, { metalness: 0.95, roughness: 0.28 });
+  const wood = swap(mat(0x8a5634, { map: woodTex, roughness: 0.5 }), { color: 0xe9e3d9, roughness: 0.6 });
+  const darkWood = swap(mat(0x5a3520, { map: woodTex, roughness: 0.55 }), { color: 0x2f3338, map: null, metalness: 0.55, roughness: 0.4 });
+  const walnut = swap(mat(0x6e4127, { map: woodTex, roughness: 0.32, envMapIntensity: 1.3 }), { color: 0xdcc39f, roughness: 0.4 });
+  const brass = swap(mat(0xd4a94f, { metalness: 0.95, roughness: 0.28 }), { color: 0xb9bec5, roughness: 0.32 });
+  const ceiling = swap(mat(0x3b2a1f, { map: woodTex, roughness: 0.8 }), { color: 0xe6e3dd, map: null, roughness: 0.95 });
+  const frame = swap(mat(0xb8893f, { metalness: 0.3, roughness: 0.5 }), { color: 0x22262b, metalness: 0.6 });
+  const paintingMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  const upholstery = {
+    velvet: { cloth: swap(mat(0x8a3a2e, { roughness: 0.7 }), { color: 0x6c757d, roughness: 0.85 }), cushion: swap(mat(0x9c4636, { roughness: 0.75 }), { color: 0x7d8792, roughness: 0.85 }), darkWood },
+    moss: { cloth: swap(mat(0x3d5c45, { roughness: 0.7 }), { color: 0x3a7d7f, roughness: 0.85 }), cushion: swap(mat(0x4a6b52, { roughness: 0.75 }), { color: 0x4a8f91, roughness: 0.85 }), darkWood },
+  };
+  const lampKit = {
+    brass,
+    shade: mat(0x1f6b45, { emissive: 0x2d8a55, emissiveIntensity: 0.35, roughness: 0.25, transparent: true, opacity: 0.92 }),
+    bulb: new THREE.MeshBasicMaterial({ color: 0xfff1c8 }),
+    shadeGeo: new THREE.CylinderGeometry(0.09, 0.13, 0.42, 24, 1, true, 0, Math.PI),
+    pool: new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,190,110,0.8)', 'rgba(255,190,110,0)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }),
+  };
+  refs.pools.push(lampKit.pool);
+  const chairKit = {
+    wood, darkWood,
+    leather: swap(mat(0x6e2a22, { roughness: 0.48 }), { color: 0x2f6f73, roughness: 0.8 }),
+    seatGeo: roundedBox(0.48, 0.07, 0.46, 0.05),
+    cushionGeo: roundedBox(0.42, 0.05, 0.4, 0.04),
+    backGeo: roundedBox(0.46, 0.2, 0.05, 0.02),
+  };
+  const lights = {
+    brass, rod: mat(0x2b2118), ringGeo: new THREE.TorusGeometry(0.55, 0.035, 8, 40),
+    candle: mat(0xfff3da, { emissive: 0xffd9a0, emissiveIntensity: 0.6 }), flame: new THREE.MeshBasicMaterial({ color: 0xffc860 }),
+  };
+  const shared = { wood, darkWood, walnut, brass, frame, ceiling, swap, show, kit, upholstery, lampKit, chairKit, lights, paintingMat };
   const marble = mat(0xe2d9c8, { roughness: 0.35 });
   const W = HALF_W * 2;
   const WH = 9;
@@ -1555,7 +1589,7 @@ function buildRoom(scene, refs) {
   add(walls.right, GEO.plane, refs.wall, [HALF_W, WH / 2, (BACK_Z + g0) / 2], [g0 - BACK_Z, WH, 1], [0, -Math.PI / 2, 0]);
   add(walls.right, GEO.plane, refs.wall, [HALF_W, WH / 2, (g1 + FRONT_Z) / 2], [FRONT_Z - g1, WH, 1], [0, -Math.PI / 2, 0]);
   add(walls.right, GEO.plane, refs.wall, [HALF_W, (WH + GATE.h) / 2, GATE.z], [g1 - g0, WH - GATE.h, 1], [0, -Math.PI / 2, 0]);
-  add(room, GEO.plane, mat(0x3b2a1f, { map: woodTex, roughness: 0.8 }), [0, WH, CZ], [W, D, 1], [Math.PI / 2, 0, 0]);
+  add(room, GEO.plane, ceiling, [0, WH, CZ], [W, D, 1], [Math.PI / 2, 0, 0]);
   add(walls.back, GEO.box, refs.wainscot, [0, 0.45, BACK_Z + 0.03], [W, 0.9, 0.06]);
   add(walls.front, GEO.box, refs.wainscot, [0, 0.45, FRONT_Z - 0.03], [W, 0.9, 0.06]);
   add(walls.left, GEO.box, refs.wainscot, [-HALF_W + 0.03, 0.45, CZ], [0.06, 0.9, D]);
@@ -1611,17 +1645,7 @@ function buildRoom(scene, refs) {
   for (const z of [-5.4, -2.5, 0.4, 6.0, 8.9, 12.0, 14.9, 17.8]) bookcase(walls.left, 'left', -HALF_W + 0.25, z, Math.PI / 2, 2.8, 4.9);
   buildArcade(room, refs, { wood, darkWood, marble, brass }, bookcase);
   buildGarden(room, refs, { wood, darkWood, walnut, brass, marble }, bookcase);
-  buildWing(room, refs, walls, bookcase, { woodTex });
 
-  const color = new THREE.Color();
-  for (const [key, list] of Object.entries(bookSets)) {
-    const mesh = new THREE.InstancedMesh(GEO.box, new THREE.MeshStandardMaterial({ roughness: 0.75 }), list.length);
-    list.forEach((m, i) => {
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, color.set(pick(BOOK_COLORS)));
-    });
-    (walls[key] || room).add(mesh);
-  }
 
   for (const s of [-1, 1]) {
     const cx = s * 6.25;
@@ -1652,7 +1676,7 @@ function buildRoom(scene, refs) {
   for (const x of [-6.8, 6.8]) windowAt(walls.back, x, BACK_Z, 0);
   for (const x of [-11.2, -5.6, 0, 5.6, 11.2]) windowAt(walls.front, x, FRONT_Z, Math.PI);
 
-  const stone = mat(0x7d7068, { roughness: 0.95 });
+  const stone = swap(mat(0x7d7068, { roughness: 0.95 }), { color: 0x3a3d42, roughness: 0.7 });
   add(walls.back, GEO.box, stone, [0, 1.2, -6.55], [3.9, 2.4, 0.9]);
   add(walls.back, GEO.box, stone, [0, 3.9, -6.75], [2.7, 3.0, 0.5]);
   add(walls.back, GEO.box, mat(0x0d0806), [0, 0.7, -6.08], [1.9, 1.3, 0.04]);
@@ -1686,14 +1710,16 @@ function buildRoom(scene, refs) {
     g.moveTo(0, h); g.lineTo(0, 135); g.quadraticCurveTo(120, 110, w, 140); g.lineTo(w, h);
     g.fill();
   });
-  add(walls.back, GEO.box, mat(0xb8893f, { metalness: 0.3, roughness: 0.5 }), [0, 3.75, -6.48], [1.8, 1.15, 0.06]);
-  add(walls.back, GEO.plane, mat(0xffffff, { map: paintingTex }), [0, 3.75, -6.44], [1.6, 0.97, 1]);
+  paintingMat.map = paintingTex;
+  swap(paintingMat, { map: catalogTexture() });
+  add(walls.back, GEO.box, frame, [0, 3.75, -6.48], [1.8, 1.15, 0.06]);
+  add(walls.back, GEO.plane, paintingMat, [0, 3.75, -6.44], [1.6, 0.97, 1]);
   add(walls.back, GEO.cyl, brass, [0, 5.1, -6.48], [0.3, 0.04, 0.3], [Math.PI / 2, 0, 0]);
 
   const door = new THREE.Group();
   door.position.set(DOOR.x + 0.04, 0, DOOR.z - 0.6);
   walls.left.add(door);
-  add(door, GEO.box, mat(0x5a3820), [0, 1.15, 0.6], [0.08, 2.3, 1.2]);
+  add(door, GEO.box, swap(mat(0x5a3820), { color: 0x2f3338 }), [0, 1.15, 0.6], [0.08, 2.3, 1.2]);
   add(door, GEO.low, brass, [0.07, 1.1, 1.05], 0.05);
   add(walls.left, GEO.box, wood, [DOOR.x + 0.05, 2.4, DOOR.z], [0.16, 0.16, 1.5]);
   for (const s of [-1, 1]) add(walls.left, GEO.box, wood, [DOOR.x + 0.05, 1.2, DOOR.z + s * 0.7], [0.16, 2.4, 0.12]);
@@ -1719,31 +1745,28 @@ function buildRoom(scene, refs) {
   [0xa44a3f, 0x355070, 0xe0a458].forEach((col, i) => add(desk, GEO.box, mat(col), [0.45, 0.92 + i * 0.05, 0], [0.32 - i * 0.03, 0.045, 0.24], [0, i * 0.25, 0]));
   blob(desk, 2.2, 1.1);
 
-  const candle = mat(0xfff3da, { emissive: 0xffd9a0, emissiveIntensity: 0.6 });
-  const flame = new THREE.MeshBasicMaterial({ color: 0xffc860 });
   for (const x of [-4.2, 4.2]) {
-    const ch = new THREE.Group();
-    ch.position.set(x, 4.3, -2.6);
-    room.add(ch);
-    add(ch, GEO.cyl, mat(0x2b2118), [0, 0.55, 0], [0.015, 1.1, 0.015]);
-    add(ch, new THREE.TorusGeometry(0.55, 0.035, 8, 40), brass, [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
-    add(ch, GEO.cyl, brass, [0, -0.05, 0], [0.12, 0.18, 0.12]);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      add(ch, GEO.cyl, candle, [Math.cos(a) * 0.55, 0.1, Math.sin(a) * 0.55], [0.03, 0.18, 0.03]);
-      add(ch, GEO.cone, flame, [Math.cos(a) * 0.55, 0.23, Math.sin(a) * 0.55], [0.022, 0.07, 0.022]);
-    }
+    show('classic', chandelier(room, x, 4.3, -2.6, lights));
     const light = new THREE.PointLight(0xffc27a, THEMES.dark.lamp, 10, 1.4);
-    light.position.set(0, -0.2, 0);
-    ch.add(light);
+    light.position.set(x, 4.1, -2.6);
+    room.add(light);
     refs.lamps.push(light);
   }
+  for (const t of TABLES) for (const x of [-1.85, 1.85]) show('modern', ledBar(room, x, 3.3, t.z, 3.5, kit));
+  const monitor = show('modern', new THREE.Group());
+  monitor.position.set(DESK.x + 0.1, 0.89, DESK.z + 0.05);
+  room.add(monitor);
+  add(monitor, GEO.box, kit.metal, [0, 0.01, 0], [0.2, 0.02, 0.16]);
+  add(monitor, GEO.box, kit.metal, [0, 0.16, 0.03], [0.04, 0.3, 0.02]);
+  add(monitor, GEO.box, kit.metal, [0, 0.34, 0], [0.56, 0.34, 0.03]);
+  add(monitor, GEO.plane, kit.screen, [0, 0.34, -0.016], [0.52, 0.3, 1], [0, Math.PI, 0]);
+  cast(monitor);
 
   for (const [x, z, parent] of [[-14.2, 10.2, room], [-1.6, -5.9, walls.back], [14.2, -6.3, room], [14.2, 10.2, room], [-14.2, -6.3, room]]) {
     const p = new THREE.Group();
     p.position.set(x, 0, z);
     parent.add(p);
-    add(p, GEO.cyl, mat(0xb5653a), [0, 0.25, 0], [0.24, 0.5, 0.24]);
+    add(p, GEO.cyl, swap(mat(0xb5653a), { color: 0xf1efea }), [0, 0.25, 0], [0.24, 0.5, 0.24]);
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
       add(p, GEO.sphere, mat(i % 2 ? 0x4f8f3e : 0x3f7a35), [Math.cos(a) * 0.12, 0.75 + (i % 3) * 0.12, Math.sin(a) * 0.12], [0.1, 0.32, 0.1], [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5]);
@@ -1751,8 +1774,18 @@ function buildRoom(scene, refs) {
     blob(p, 0.9, 0.9);
   }
 
-  buildReadingRoom(room, refs, { wood, darkWood, walnut, brass, marble, walls });
-  buildLounge(room, refs, { wood, darkWood, walnut, brass });
+  buildWing(room, refs, walls, bookcase, { ...shared, floorTex });
+  const color = new THREE.Color();
+  for (const [key, list] of Object.entries(bookSets)) {
+    const mesh = new THREE.InstancedMesh(GEO.box, new THREE.MeshStandardMaterial({ roughness: 0.75 }), list.length);
+    list.forEach((m, i) => {
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, color.set(pick(BOOK_COLORS)));
+    });
+    (walls[key] || room).add(mesh);
+  }
+  buildReadingRoom(room, refs, { ...shared, marble, walls });
+  buildLounge(room, refs, shared);
 
   const count = 40;
   const positions = new Float32Array(count * 3);
@@ -1909,159 +1942,78 @@ function buildWing(room, refs, walls, bookcase, m) {
   const z0 = BACK_Z, z1 = WING_FRONT, cz = (z0 + z1) / 2, d = z1 - z0;
   const WH = 6;
   const g0 = GATE.z - GATE.half, g1 = GATE.z + GATE.half;
-  const floorTex = canvasTexture(512, 512, (g, tw, th) => {
-    g.fillStyle = '#dedad3';
-    g.fillRect(0, 0, tw, th);
-    for (let i = 0; i < 2400; i++) {
-      g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${rand(0.02, 0.07)})`;
-      g.fillRect(rand(0, tw), rand(0, th), rand(1, 3), rand(1, 3));
-    }
-    g.fillStyle = 'rgba(0,0,0,0.1)';
-    for (let k = 0; k < tw; k += 256) {
-      g.fillRect(k, 0, 2, th);
-      g.fillRect(0, k, tw, 2);
-    }
-  }, [w / 4, d / 4]);
-  refs.wingFloor = mat(THEMES.dark.wingFloor, { map: floorTex, roughness: 0.32, envMapIntensity: 1.1 });
-  refs.wingWall = mat(THEMES.dark.wingWall, { roughness: 0.92 });
-  const metal = mat(0x2b2f35, { metalness: 0.7, roughness: 0.35 });
-  const alu = mat(0xc9ccd1, { metalness: 0.8, roughness: 0.3 });
-  const oak = mat(0xd9b88c, { map: m.woodTex, roughness: 0.42 });
-  const white = mat(0xf1efea, { roughness: 0.5 });
-  const shelf = { back: mat(0xdedbd4, { roughness: 0.7 }), side: white };
-  const led = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
-  const mint = new THREE.MeshBasicMaterial({ color: 0x7fe0c4 });
-
-  add(room, GEO.plane, refs.wingFloor, [cx, 0, cz], [w, d, 1], [-Math.PI / 2, 0, 0]);
-  add(room, GEO.box, mat(0x1d1f22, { roughness: 0.8 }), [cx + 0.25, -0.33, cz], [w + 0.5, 0.6, d + 0.5]);
-  add(room, GEO.plane, mat(0xe4e1db, { roughness: 0.95 }), [cx, WH, cz], [w, d, 1], [Math.PI / 2, 0, 0]);
-  add(walls.wingBack, GEO.plane, refs.wingWall, [cx, WH / 2, z0], [w, WH, 1]);
-  add(walls.wingFront, GEO.plane, refs.wingWall, [cx, WH / 2, z1], [w, WH, 1], [0, Math.PI, 0]);
-  add(walls.wingEast, GEO.plane, refs.wingWall, [W1, WH / 2, cz], [d, WH, 1], [0, -Math.PI / 2, 0]);
+  const { kit, swap, show } = m;
+  const planks = m.floorTex.clone();
+  planks.repeat.set(w * (8 / (HALF_W * 2)), d * (5 / 18));
+  planks.needsUpdate = true;
+  const floor = swap(mat(0xffffff, { map: planks, roughness: 0.38, envMapIntensity: 1.2 }), { map: concreteTexture([w / 4, d / 4]), roughness: 0.3 });
+  refs.floors.push(floor);
+  add(room, GEO.plane, floor, [cx, 0, cz], [w, d, 1], [-Math.PI / 2, 0, 0]);
+  add(room, GEO.box, mat(0x2a1a10, { roughness: 0.8 }), [cx + 0.25, -0.33, cz], [w + 0.5, 0.6, d + 0.5]);
+  add(room, GEO.plane, m.ceiling, [cx, WH, cz], [w, d, 1], [Math.PI / 2, 0, 0]);
+  add(walls.wingBack, GEO.plane, refs.wall, [cx, WH / 2, z0], [w, WH, 1]);
+  add(walls.wingFront, GEO.plane, refs.wall, [cx, WH / 2, z1], [w, WH, 1], [0, Math.PI, 0]);
+  add(walls.wingEast, GEO.plane, refs.wall, [W1, WH / 2, cz], [d, WH, 1], [0, -Math.PI / 2, 0]);
   const west = [[(z0 + g0) / 2, g0 - z0, WH / 2, WH], [(g1 + z1) / 2, z1 - g1, WH / 2, WH], [GATE.z, g1 - g0, (WH + GATE.h) / 2, WH - GATE.h]];
-  for (const [z, len, y, h] of west) add(walls.wingWest, GEO.plane, refs.wingWall, [W0 + 0.01, y, z], [len, h, 1], [0, Math.PI / 2, 0]);
-  add(walls.wingBack, GEO.box, metal, [cx, 0.05, z0 + 0.02], [w, 0.1, 0.04]);
-  add(walls.wingFront, GEO.box, metal, [cx, 0.05, z1 - 0.02], [w, 0.1, 0.04]);
-  for (const [z, len] of [[(z0 + g0) / 2, g0 - z0], [(g1 + z1) / 2, z1 - g1]]) add(walls.wingWest, GEO.box, metal, [W0 + 0.03, 0.05, z], [0.04, 0.1, len]);
+  for (const [z, len, y, h] of west) add(walls.wingWest, GEO.plane, refs.wall, [W0 + 0.01, y, z], [len, h, 1], [0, Math.PI / 2, 0]);
+  add(walls.wingBack, GEO.box, refs.wainscot, [cx, 0.45, z0 + 0.03], [w, 0.9, 0.06]);
+  add(walls.wingFront, GEO.box, refs.wainscot, [cx, 0.45, z1 - 0.03], [w, 0.9, 0.06]);
+  for (const [z, len] of [[(z0 + g0) / 2, g0 - z0], [(g1 + z1) / 2, z1 - g1]]) add(walls.wingWest, GEO.box, refs.wainscot, [W0 + 0.03, 0.45, z], [0.06, 0.9, len]);
+  add(walls.wingBack, GEO.box, m.wood, [cx, WH - 0.1, z0 + 0.1], [w, 0.2, 0.2]);
+  add(walls.wingFront, GEO.box, m.wood, [cx, WH - 0.1, z1 - 0.1], [w, 0.2, 0.2]);
 
+  const strip = swap(mat(0xd4a94f, { metalness: 0.9, roughness: 0.3 }), { color: 0x7fe0c4, emissive: 0x7fe0c4, metalness: 0 });
   for (const [parent, x] of [[walls.right, W0 - 0.06], [walls.wingWest, W0 + 0.06]]) {
-    for (const z of [g0, g1]) add(parent, GEO.box, metal, [x, GATE.h / 2, z], [0.12, GATE.h, 0.1]);
-    add(parent, GEO.box, metal, [x, GATE.h + 0.05, GATE.z], [0.12, 0.12, g1 - g0 + 0.1]);
-    add(parent, GEO.box, mint, [x + Math.sign(x - W0) * 0.065, GATE.h + 0.05, GATE.z], [0.01, 0.03, g1 - g0 - 0.3]);
+    for (const z of [g0, g1]) add(parent, GEO.box, m.darkWood, [x, GATE.h / 2, z], [0.12, GATE.h, 0.1]);
+    add(parent, GEO.box, m.darkWood, [x, GATE.h + 0.05, GATE.z], [0.12, 0.12, g1 - g0 + 0.1]);
+    add(parent, GEO.box, strip, [x + Math.sign(x - W0) * 0.065, GATE.h + 0.05, GATE.z], [0.01, 0.03, g1 - g0 - 0.3]);
   }
 
   add(walls.wingEast, GEO.box, refs.glass, [W1 - 0.02, 2.7, cz], [0.02, 4.2, d - 0.6]);
-  for (let i = 0; i <= 8; i++) add(walls.wingEast, GEO.box, metal, [W1 - 0.06, 2.7, z0 + 0.3 + i * ((d - 0.6) / 8)], [0.08, 4.2, 0.07]);
-  for (const y of [0.6, 1.05, 4.8]) add(walls.wingEast, GEO.box, metal, [W1 - 0.06, y, cz], [0.08, 0.07, d - 0.6]);
-  add(walls.wingEast, GEO.box, white, [W1 - 0.18, 0.62, cz], [0.3, 0.05, d - 0.6]);
+  for (let i = 0; i <= 8; i++) add(walls.wingEast, GEO.box, m.darkWood, [W1 - 0.06, 2.7, z0 + 0.3 + i * ((d - 0.6) / 8)], [0.08, 4.2, 0.07]);
+  for (const y of [0.6, 1.05, 4.8]) add(walls.wingEast, GEO.box, m.darkWood, [W1 - 0.06, y, cz], [0.08, 0.07, d - 0.6]);
+  add(walls.wingEast, GEO.box, m.wood, [W1 - 0.18, 0.62, cz], [0.3, 0.05, d - 0.6]);
 
-  const screenTex = canvasTexture(512, 288, (g, tw, th) => {
-    const bg = g.createLinearGradient(0, 0, tw, th);
-    bg.addColorStop(0, '#0f1f3a');
-    bg.addColorStop(1, '#1c4d73');
-    g.fillStyle = bg;
-    g.fillRect(0, 0, tw, th);
-    g.fillStyle = 'rgba(127,224,196,0.9)';
-    g.fillRect(28, 26, 120, 10);
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.fillRect(28, 44, 200, 6);
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 6; c++) {
-        const x = 28 + c * 78, y = 74 + r * 104;
-        g.fillStyle = BOOK_COLORS[(r * 6 + c * 5) % BOOK_COLORS.length];
-        g.fillRect(x, y, 60, 84);
-        g.fillStyle = 'rgba(255,255,255,0.75)';
-        g.fillRect(x + 8, y + 12, 44, 5);
-        g.fillStyle = 'rgba(0,0,0,0.25)';
-        g.fillRect(x, y, 5, 84);
-      }
-    }
-  });
-  add(walls.wingBack, GEO.box, metal, [22.5, 2.75, z0 + 0.06], [4.7, 2.75, 0.1]);
-  add(walls.wingBack, GEO.plane, new THREE.MeshBasicMaterial({ map: screenTex }), [22.5, 2.75, z0 + 0.115], [4.5, 2.53, 1]);
-  add(walls.wingBack, GEO.box, white, [22.5, 0.35, z0 + 0.35], [4.8, 0.7, 0.5]);
-  for (const x of [17.6, 27.4]) bookcase(walls.wingBack, 'wingBack', x, z0 + 0.25, 0, 2.6, 2.4, 0, shelf);
-  for (const x of [17.0, 19.4, 21.8, 24.2, 26.6]) bookcase(walls.wingFront, 'wingFront', x, z1 - 0.25, Math.PI, 2.3, 2.6, 0, shelf);
-  for (const z of [-5.0, -2.4, 6.6, 9.0]) bookcase(walls.wingWest, 'wingWest', W0 + 0.25, z, Math.PI / 2, 2.3, 2.6, 0, shelf);
+  add(walls.wingBack, GEO.box, m.frame, [22.5, 2.75, z0 + 0.06], [4.7, 2.75, 0.1]);
+  add(walls.wingBack, GEO.plane, m.paintingMat, [22.5, 2.75, z0 + 0.115], [4.5, 2.53, 1]);
+  add(walls.wingBack, GEO.box, m.wood, [22.5, 0.35, z0 + 0.35], [4.8, 0.7, 0.5]);
+  for (const x of [17.6, 27.4]) bookcase(walls.wingBack, 'wingBack', x, z0 + 0.25, 0, 2.6, 2.4);
+  for (const x of [17.0, 19.4, 21.8, 24.2, 26.6]) bookcase(walls.wingFront, 'wingFront', x, z1 - 0.25, Math.PI, 2.3, 2.6);
+  for (const z of [-5.0, -2.4, 6.6, 9.0]) bookcase(walls.wingWest, 'wingWest', W0 + 0.25, z, Math.PI / 2, 2.3, 2.6);
 
-  const pageTex = canvasTexture(128, 80, (g, tw, th) => {
-    g.fillStyle = '#eef4ff';
-    g.fillRect(0, 0, tw, th);
-    g.fillStyle = '#2f6fd6';
-    g.fillRect(0, 0, tw, 10);
-    g.fillStyle = 'rgba(30,40,60,0.45)';
-    for (let y = 20; y < th - 6; y += 8) g.fillRect(10, y, rand(60, 105), 3);
-  });
-  const screen = new THREE.MeshBasicMaterial({ map: pageTex });
-  const keys = mat(0x2a2d31, { roughness: 0.6 });
   const deskTop = roundedBox(3.6, 0.05, 1.1, 0.03);
   for (const b of BENCHES) {
     for (const bx of BENCH_X) {
       const g = new THREE.Group();
       g.position.set(bx, 0, b.z);
       room.add(g);
-      add(g, deskTop, oak, [0, 0.745, 0]);
+      add(g, deskTop, m.walnut, [0, 0.745, 0]);
       for (const sx of [-1.7, 1.7]) {
-        for (const sz of [-0.45, 0.45]) add(g, GEO.box, metal, [sx, 0.36, sz], [0.05, 0.72, 0.05]);
-        add(g, GEO.box, metal, [sx, 0.03, 0], [0.06, 0.04, 1.0]);
-        add(g, GEO.box, metal, [sx, 0.69, 0], [0.05, 0.04, 0.95]);
+        for (const sz of [-0.45, 0.45]) add(g, GEO.box, m.darkWood, [sx, 0.36, sz], [0.05, 0.72, 0.05]);
+        add(g, GEO.box, m.darkWood, [sx, 0.03, 0], [0.06, 0.04, 1.0]);
+        add(g, GEO.box, m.darkWood, [sx, 0.69, 0], [0.05, 0.04, 0.95]);
       }
-      add(g, GEO.box, metal, [0, 0.6, 0.3], [3.3, 0.06, 0.14]);
-      add(g, GEO.box, keys, [0, 0.785, 0.44], [3.2, 0.03, 0.07]);
-      add(g, GEO.cyl, metal, [0, 1.05, 0.4], [0.012, 0.56, 0.012]);
-      add(g, GEO.box, metal, [0, 1.33, 0.25], [0.9, 0.03, 0.06]);
-      add(g, GEO.box, led, [0, 1.313, 0.25], [0.84, 0.006, 0.04]);
+      add(g, GEO.box, m.darkWood, [0, 0.6, 0.3], [3.3, 0.06, 0.14]);
+      for (const x of [-0.6, 0.6]) show('classic', bankerLamp(g, x, 0.77, 0.15, refs, m.lampKit));
+      show('modern', ledLamp(g, 0, 0.77, 0.4, kit));
+      add(g, GEO.box, mat(pick(BOOK_COLORS)), [1.45, 0.79, 0.3], [0.24, 0.04, 0.18], [0, 0.3, 0]);
       blob(g, 4.2, 1.5);
       cast(g);
-      add(room, GEO.box, metal, [bx, 3.05, b.z], [3.4, 0.06, 0.16]);
-      add(room, GEO.box, led, [bx, 3.015, b.z], [3.3, 0.012, 0.1]);
+      show('modern', ledBar(room, bx, 3.05, b.z, 3.4, kit));
     }
   }
-  const fabrics = [0x2f6f73, 0x3d405b, 0xe07a5f, 0x81b29a, 0x6c757d, 0xf2cc8f].map((c) => mat(c, { roughness: 0.8 }));
-  const seatGeo = roundedBox(0.48, 0.08, 0.46, 0.04);
-  const backGeo = roundedBox(0.46, 0.42, 0.05, 0.03);
+  show('classic', chandelier(room, 22.5, 3.9, -1.6, m.lights));
+  show('classic', chandelier(room, 22.5, 3.9, 6.0, m.lights));
   SEATS.forEach((s, i) => {
     if (!s.wing) return;
-    if (s.kind === 'laptop') {
-      const l = new THREE.Group();
-      l.position.set(s.x, 0.77, s.z + 0.5);
-      room.add(l);
-      add(l, GEO.box, alu, [0, 0.008, 0], [0.34, 0.016, 0.24]);
-      add(l, GEO.box, keys, [0, 0.017, -0.02], [0.3, 0.002, 0.12]);
-      const lid = new THREE.Group();
-      lid.position.set(0, 0.016, 0.12);
-      lid.rotation.x = 0.28;
-      l.add(lid);
-      add(lid, GEO.box, alu, [0, 0.115, 0.004], [0.34, 0.23, 0.008]);
-      add(lid, GEO.plane, screen, [0, 0.115, -0.001], [0.31, 0.2, 1], [0, Math.PI, 0]);
-      add(lid, GEO.low, mint, [0, 0.12, 0.009], [0.014, 0.014, 0.004]);
-      if (i % 3 === 0) add(l, GEO.cyl, white, [0.3, 0.05, 0.02], [0.04, 0.1, 0.04]);
-      cast(l);
-      const c = new THREE.Group();
-      c.position.set(s.x, 0, s.z);
-      c.rotation.y = s.yaw;
-      room.add(c);
-      const fabric = fabrics[i % fabrics.length];
-      add(c, seatGeo, fabric, [0, 0.46, 0]);
-      add(c, backGeo, fabric, [0, 0.8, -0.24], 1, [-0.1, 0, 0]);
-      add(c, GEO.box, metal, [0, 0.6, -0.235], [0.05, 0.3, 0.03]);
-      add(c, GEO.cyl, metal, [0, 0.26, 0], [0.03, 0.36, 0.03]);
-      for (let k = 0; k < 5; k++) {
-        const a = (k / 5) * Math.PI * 2;
-        add(c, GEO.box, metal, [Math.cos(a) * 0.14, 0.05, Math.sin(a) * 0.14], [0.28, 0.03, 0.04], [0, -a, 0]);
-        add(c, GEO.low, metal, [Math.cos(a) * 0.27, 0.03, Math.sin(a) * 0.27], 0.03);
-      }
-      blob(c, 0.8, 0.8);
-      cast(c);
+    if (s.kind === 'desk') {
+      show('classic', woodChair(room, s.x, s.z, s.yaw, m.chairKit));
+      show('modern', officeChair(room, s.x, s.z, s.yaw, kit.fabrics[i % kit.fabrics.length], kit));
+      show('modern', laptop(room, s.x, 0.77, s.z + 0.5, kit, i % 3 === 0));
     } else if (s.kind === 'pouf') {
-      const g = new THREE.Group();
-      g.position.set(s.x, 0, s.z);
-      room.add(g);
-      add(g, roundedBox(0.58, 0.42, 0.58, 0.12), fabrics[(i + 2) % fabrics.length], [0, 0.21, 0]);
-      blob(g, 0.85, 0.85);
-      cast(g);
+      pouf(room, s.x, s.z, [0xc98f2e, 0x2f6f73, 0x8a3a2e, 0x3d5c45][i % 4], m, [0xe07a5f, 0x81b29a, 0x6c757d, 0xf2cc8f][i % 4]);
     } else if (s.kind === 'armchair') {
-      armchair(room, s.x, s.z, s.yaw, { cloth: mat(0x5c6670, { roughness: 0.8 }), cushion: mat(0x75808c, { roughness: 0.85 }), darkWood: metal });
+      armchair(room, s.x, s.z, s.yaw, s.x < 22.5 ? m.upholstery.velvet : m.upholstery.moss);
     }
   });
 
@@ -2069,44 +2021,33 @@ function buildWing(room, refs, walls, bookcase, m) {
   const frost = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, roughness: 0.6, depthWrite: false, side: THREE.DoubleSide });
   for (const [a, b] of [[W0, PARTITION.gap[0]], [PARTITION.gap[1], W1]]) {
     const pw = b - a, px = (a + b) / 2;
-    const pane = add(room, GEO.plane, glass, [px, 1.5, PARTITION.z], [pw, 3.0, 1]);
-    pane.userData.receive = false;
-    add(room, GEO.plane, frost, [px, 1.15, PARTITION.z + 0.003], [pw, 0.14, 1]).userData.receive = false;
-    add(room, GEO.box, alu, [px, 3.0, PARTITION.z], [pw, 0.06, 0.08]);
-    add(room, GEO.box, alu, [px, 0.04, PARTITION.z], [pw, 0.08, 0.08]);
+    add(room, GEO.plane, glass, [px, 1.5, PARTITION.z], [pw, 3.0, 1]).userData.receive = false;
+    show('modern', add(room, GEO.plane, frost, [px, 1.15, PARTITION.z + 0.003], [pw, 0.14, 1])).userData.receive = false;
+    add(room, GEO.box, m.darkWood, [px, 3.0, PARTITION.z], [pw, 0.06, 0.08]);
+    add(room, GEO.box, m.darkWood, [px, 0.04, PARTITION.z], [pw, 0.08, 0.08]);
     const n = Math.max(1, Math.round(pw / 1.6));
-    for (let k = 0; k <= n; k++) add(room, GEO.box, alu, [a + (pw * k) / n, 1.5, PARTITION.z], [0.05, 3.0, 0.07]);
+    for (let k = 0; k <= n; k++) add(room, GEO.box, m.darkWood, [a + (pw * k) / n, 1.5, PARTITION.z], [0.05, 3.0, 0.07]);
   }
 
-  const rugTex = canvasTexture(384, 192, (g, tw, th) => {
-    g.fillStyle = '#c9ccc8';
-    g.fillRect(0, 0, tw, th);
-    const tones = ['#2f6f73', '#e07a5f', '#f2cc8f', '#81b29a'];
-    for (let k = 0; k < 9; k++) {
-      g.fillStyle = tones[k % tones.length];
-      g.globalAlpha = 0.55;
-      g.fillRect(24 + k * 38, 22, 18, th - 44);
-    }
-    g.globalAlpha = 1;
-  });
-  add(room, GEO.plane, mat(0xffffff, { map: rugTex, roughness: 0.95 }), [22.5, 0.006, 6.0], [9.6, 3.6, 1], [-Math.PI / 2, 0, 0]);
+  const rug = swap(mat(0xffffff, { map: plainRugTexture('#6b2a2f', '#d9a54a'), roughness: 0.95 }), { map: stripeRugTexture() });
+  add(room, GEO.plane, rug, [22.5, 0.006, 6.0], [9.6, 3.6, 1], [-Math.PI / 2, 0, 0]);
   for (const x of [20, 25]) {
     const g = new THREE.Group();
     g.position.set(x, 0, 6.0);
     room.add(g);
-    add(g, GEO.cyl, white, [0, 0.4, 0], [0.42, 0.03, 0.42]);
-    add(g, GEO.cyl, metal, [0, 0.2, 0], [0.03, 0.4, 0.03]);
-    add(g, GEO.cyl, metal, [0, 0.01, 0], [0.25, 0.02, 0.25]);
-    add(g, GEO.box, keys, [0.1, 0.425, -0.05], [0.24, 0.012, 0.17], [0, 0.4, 0]);
+    add(g, GEO.cyl, m.walnut, [0, 0.4, 0], [0.42, 0.03, 0.42]);
+    add(g, GEO.cyl, m.darkWood, [0, 0.2, 0], [0.03, 0.4, 0.03]);
+    add(g, GEO.cyl, m.darkWood, [0, 0.01, 0], [0.25, 0.02, 0.25]);
+    show('modern', add(g, GEO.box, kit.keys, [0.1, 0.425, -0.05], [0.24, 0.012, 0.17], [0, 0.4, 0]));
     add(g, GEO.box, mat(pick(BOOK_COLORS)), [-0.15, 0.43, 0.1], [0.22, 0.03, 0.16], [0, -0.3, 0]);
     blob(g, 1.1, 1.1);
     cast(g);
-    add(room, new THREE.TorusGeometry(0.42, 0.018, 8, 48), led, [x, 3.2, 6.0], 1, [Math.PI / 2, 0, 0]);
+    show('modern', add(room, new THREE.TorusGeometry(0.42, 0.018, 8, 48), kit.led, [x, 3.2, 6.0], 1, [Math.PI / 2, 0, 0]));
   }
-  for (const [x, z] of WING_PLANTS) pottedPlant(room, x, 0, z, 1.4, 0xf1efea);
+  for (const [x, z] of WING_PLANTS) swap(pottedPlant(room, x, 0, z, 1.4, 0xb5653a).children[0].material, { color: 0xf1efea });
 
   for (const z of [-1.6, 6.0]) {
-    const light = new THREE.PointLight(0xeef3ff, THEMES.dark.lamp, 13, 1.4);
+    const light = new THREE.PointLight(0xffc27a, THEMES.dark.lamp, 13, 1.4);
     light.position.set(22.5, 3.6, z);
     room.add(light);
     refs.lamps.push(light);
@@ -2668,16 +2609,225 @@ function cast(obj) {
   return obj;
 }
 
+function restyle(look, material, modern) {
+  const classic = {};
+  for (const k of Object.keys(modern)) classic[k] = material[k]?.isColor ? material[k].getHex() : material[k];
+  look.swaps.push({ material, classic, modern });
+  return material;
+}
+
+function only(look, style, obj) {
+  look.only[style].push(obj);
+  obj.visible = style === 'classic';
+  return obj;
+}
+
+function applyLook(look, style) {
+  for (const { material, classic, modern } of look.swaps) {
+    for (const [k, v] of Object.entries(style === 'modern' ? modern : classic)) {
+      if (material[k]?.isColor) material[k].set(v);
+      else material[k] = v;
+    }
+    material.needsUpdate = true;
+  }
+  for (const [k, list] of Object.entries(look.only)) for (const o of list) o.visible = k === style;
+}
+
+function concreteTexture(repeat) {
+  return canvasTexture(512, 512, (g, w, h) => {
+    g.fillStyle = '#dedad3';
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2400; i++) {
+      g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,0,0' : '255,255,255'},${rand(0.02, 0.07)})`;
+      g.fillRect(rand(0, w), rand(0, h), rand(1, 3), rand(1, 3));
+    }
+    g.fillStyle = 'rgba(0,0,0,0.1)';
+    for (let k = 0; k < w; k += 256) {
+      g.fillRect(k, 0, 2, h);
+      g.fillRect(0, k, w, 2);
+    }
+  }, repeat);
+}
+
+function stripeRugTexture() {
+  return canvasTexture(384, 192, (g, w, h) => {
+    g.fillStyle = '#c9ccc8';
+    g.fillRect(0, 0, w, h);
+    const tones = ['#2f6f73', '#e07a5f', '#f2cc8f', '#81b29a'];
+    g.globalAlpha = 0.55;
+    for (let k = 0; k < 9; k++) {
+      g.fillStyle = tones[k % tones.length];
+      g.fillRect(24 + k * 38, 22, 18, h - 44);
+    }
+    g.globalAlpha = 1;
+  });
+}
+
+function plainRugTexture(base, line) {
+  return canvasTexture(384, 288, (g, w, h) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = line;
+    g.lineWidth = 6;
+    g.strokeRect(16, 16, w - 32, h - 32);
+    g.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let i = 0; i < 1600; i++) g.fillRect(rand(0, w), rand(0, h), 2, 2);
+  });
+}
+
+function catalogTexture() {
+  return canvasTexture(512, 288, (g, w, h) => {
+    const bg = g.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#0f1f3a');
+    bg.addColorStop(1, '#1c4d73');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = 'rgba(127,224,196,0.9)';
+    g.fillRect(28, 26, 120, 10);
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.fillRect(28, 44, 200, 6);
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 6; c++) {
+        const x = 28 + c * 78, y = 74 + r * 104;
+        g.fillStyle = BOOK_COLORS[(r * 6 + c * 5) % BOOK_COLORS.length];
+        g.fillRect(x, y, 60, 84);
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.fillRect(x + 8, y + 12, 44, 5);
+        g.fillStyle = 'rgba(0,0,0,0.25)';
+        g.fillRect(x, y, 5, 84);
+      }
+    }
+  });
+}
+
+function modernKit() {
+  const page = canvasTexture(128, 80, (g, w, h) => {
+    g.fillStyle = '#eef4ff';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#2f6fd6';
+    g.fillRect(0, 0, w, 10);
+    g.fillStyle = 'rgba(30,40,60,0.45)';
+    for (let y = 20; y < h - 6; y += 8) g.fillRect(10, y, rand(60, 105), 3);
+  });
+  return {
+    metal: mat(0x2b2f35, { metalness: 0.7, roughness: 0.35 }),
+    alu: mat(0xc9ccd1, { metalness: 0.8, roughness: 0.3 }),
+    keys: mat(0x2a2d31, { roughness: 0.6 }),
+    white: mat(0xf1efea, { roughness: 0.5 }),
+    led: new THREE.MeshBasicMaterial({ color: 0xf4f8ff }),
+    mint: new THREE.MeshBasicMaterial({ color: 0x7fe0c4 }),
+    screen: new THREE.MeshBasicMaterial({ map: page }),
+    fabrics: [0x2f6f73, 0x3d405b, 0xe07a5f, 0x81b29a, 0x6c757d, 0xf2cc8f].map((c) => mat(c, { roughness: 0.8 })),
+    seat: roundedBox(0.48, 0.08, 0.46, 0.04),
+    back: roundedBox(0.46, 0.42, 0.05, 0.03),
+  };
+}
+
+function laptop(parent, x, y, z, kit, mug) {
+  const l = new THREE.Group();
+  l.position.set(x, y, z);
+  parent.add(l);
+  add(l, GEO.box, kit.alu, [0, 0.008, 0], [0.34, 0.016, 0.24]);
+  add(l, GEO.box, kit.keys, [0, 0.017, -0.02], [0.3, 0.002, 0.12]);
+  const lid = new THREE.Group();
+  lid.position.set(0, 0.016, 0.12);
+  lid.rotation.x = 0.28;
+  l.add(lid);
+  add(lid, GEO.box, kit.alu, [0, 0.115, 0.004], [0.34, 0.23, 0.008]);
+  add(lid, GEO.plane, kit.screen, [0, 0.115, -0.001], [0.31, 0.2, 1], [0, Math.PI, 0]);
+  add(lid, GEO.low, kit.mint, [0, 0.12, 0.009], [0.014, 0.014, 0.004]);
+  if (mug) add(l, GEO.cyl, kit.white, [0.3, 0.05, 0.02], [0.04, 0.1, 0.04]);
+  return cast(l);
+}
+
+function officeChair(parent, x, z, yaw, fabric, kit) {
+  const c = new THREE.Group();
+  c.position.set(x, 0, z);
+  c.rotation.y = yaw;
+  parent.add(c);
+  add(c, kit.seat, fabric, [0, 0.46, 0]);
+  add(c, kit.back, fabric, [0, 0.8, -0.24], 1, [-0.1, 0, 0]);
+  add(c, GEO.box, kit.metal, [0, 0.6, -0.235], [0.05, 0.3, 0.03]);
+  add(c, GEO.cyl, kit.metal, [0, 0.26, 0], [0.03, 0.36, 0.03]);
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    add(c, GEO.box, kit.metal, [Math.cos(a) * 0.14, 0.05, Math.sin(a) * 0.14], [0.28, 0.03, 0.04], [0, -a, 0]);
+    add(c, GEO.low, kit.metal, [Math.cos(a) * 0.27, 0.03, Math.sin(a) * 0.27], 0.03);
+  }
+  blob(c, 0.8, 0.8);
+  return cast(c);
+}
+
+function woodChair(parent, x, z, yaw, m) {
+  const chair = new THREE.Group();
+  chair.position.set(x, 0, z);
+  chair.rotation.y = yaw;
+  parent.add(chair);
+  add(chair, m.seatGeo, m.wood, [0, 0.43, 0]);
+  add(chair, m.cushionGeo, m.leather, [0, 0.48, 0.01]);
+  for (const sx of [-0.2, 0.2]) {
+    for (const sz of [-0.19, 0.19]) add(chair, GEO.cyl, m.darkWood, [sx, 0.2, sz], [0.022, 0.4, 0.022]);
+    add(chair, GEO.cyl, m.darkWood, [sx, 0.72, -0.2], [0.022, 0.62, 0.022]);
+  }
+  add(chair, m.backGeo, m.wood, [0, 0.92, -0.21]);
+  add(chair, GEO.box, m.wood, [0, 0.7, -0.21], [0.38, 0.05, 0.03]);
+  for (const sx of [-0.2, 0.2]) add(chair, GEO.box, m.darkWood, [sx, 0.13, 0], [0.025, 0.025, 0.38]);
+  add(chair, GEO.box, m.darkWood, [0, 0.13, 0.19], [0.4, 0.025, 0.025]);
+  return cast(chair);
+}
+
+function bankerLamp(parent, x, y, z, refs, m) {
+  const lamp = new THREE.Group();
+  lamp.position.set(x, y, z);
+  parent.add(lamp);
+  add(lamp, GEO.cyl, m.brass, [0, 0.015, 0], [0.11, 0.03, 0.08]);
+  add(lamp, GEO.cyl, m.brass, [0, 0.2, 0], [0.012, 0.36, 0.012]);
+  add(lamp, GEO.cyl, m.brass, [0, 0.36, 0], [0.012, 0.1, 0.012], [0, 0, Math.PI / 2]);
+  add(lamp, m.shadeGeo, m.shade, [0, 0.4, 0], 1, [0, 0, Math.PI / 2]);
+  add(lamp, GEO.low, m.bulb, [0, 0.37, 0], 0.035);
+  const pool = add(lamp, GEO.plane, m.pool, [0, 0.004, 0], [1.4, 0.95, 1], [-Math.PI / 2, 0, 0]);
+  pool.userData.receive = false;
+  return cast(lamp);
+}
+
+function ledLamp(parent, x, y, z, kit) {
+  const lamp = new THREE.Group();
+  lamp.position.set(x, y, z);
+  parent.add(lamp);
+  add(lamp, GEO.box, kit.metal, [0, 0.01, 0], [0.16, 0.02, 0.12]);
+  add(lamp, GEO.cyl, kit.metal, [0, 0.27, 0], [0.012, 0.52, 0.012]);
+  add(lamp, GEO.box, kit.metal, [0, 0.54, -0.12], [0.62, 0.03, 0.06]);
+  add(lamp, GEO.box, kit.led, [0, 0.523, -0.12], [0.56, 0.006, 0.04]);
+  return cast(lamp);
+}
+
+function chandelier(parent, x, y, z, m) {
+  const ch = new THREE.Group();
+  ch.position.set(x, y, z);
+  parent.add(ch);
+  add(ch, GEO.cyl, m.rod, [0, 0.55, 0], [0.015, 1.1, 0.015]);
+  add(ch, m.ringGeo, m.brass, [0, 0, 0], 1, [Math.PI / 2, 0, 0]);
+  add(ch, GEO.cyl, m.brass, [0, -0.05, 0], [0.12, 0.18, 0.12]);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add(ch, GEO.cyl, m.candle, [Math.cos(a) * 0.55, 0.1, Math.sin(a) * 0.55], [0.03, 0.18, 0.03]);
+    add(ch, GEO.cone, m.flame, [Math.cos(a) * 0.55, 0.23, Math.sin(a) * 0.55], [0.022, 0.07, 0.022]);
+  }
+  return ch;
+}
+
+function ledBar(parent, x, y, z, length, kit) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  add(g, GEO.box, kit.metal, [0, 0, 0], [length, 0.06, 0.16]);
+  add(g, GEO.box, kit.led, [0, -0.035, 0], [length - 0.1, 0.012, 0.1]);
+  return g;
+}
+
 function buildReadingRoom(room, refs, m) {
-  const leather = mat(0x6e2a22, { roughness: 0.48 });
-  const baize = mat(0x2d4a3a, { roughness: 0.85 });
-  const shade = mat(0x1f6b45, { emissive: 0x2d8a55, emissiveIntensity: 0.35, roughness: 0.25, transparent: true, opacity: 0.92 });
-  const bulb = new THREE.MeshBasicMaterial({ color: 0xfff1c8 });
-  const poolTex = glowTexture('rgba(255,190,110,0.8)', 'rgba(255,190,110,0)');
+  const baize = m.swap(mat(0x2d4a3a, { roughness: 0.85 }), { color: 0xcfd3d6, roughness: 0.9 });
   const topGeo = roundedBox(7.7, 0.08, 1.15, 0.06);
-  const seatGeo = roundedBox(0.48, 0.07, 0.46, 0.05);
-  const cushionGeo = roundedBox(0.42, 0.05, 0.4, 0.04);
-  const backGeo = roundedBox(0.46, 0.2, 0.05, 0.02);
   for (const t of TABLES) {
     const table = new THREE.Group();
     table.position.set(0, 0, t.z);
@@ -2695,40 +2845,20 @@ function buildReadingRoom(room, refs, m) {
     for (const z of [-0.42, 0.42]) add(table, GEO.box, m.darkWood, [0, 0.18, z], [7.1, 0.045, 0.045]);
     for (const x of [-3.55, 3.55]) add(table, GEO.box, m.darkWood, [x, 0.18, 0], [0.045, 0.045, 0.84]);
     for (const x of [-2.4, 0, 2.4]) {
-      const lamp = new THREE.Group();
-      lamp.position.set(x, 0.785, 0.05);
-      table.add(lamp);
-      add(lamp, GEO.cyl, m.brass, [0, 0.015, 0], [0.11, 0.03, 0.08]);
-      add(lamp, GEO.cyl, m.brass, [0, 0.2, 0], [0.012, 0.36, 0.012]);
-      add(lamp, GEO.cyl, m.brass, [0, 0.36, 0], [0.012, 0.1, 0.012], [0, 0, Math.PI / 2]);
-      add(lamp, new THREE.CylinderGeometry(0.09, 0.13, 0.42, 24, 1, true, 0, Math.PI), shade, [0, 0.4, 0], 1, [0, 0, Math.PI / 2]);
-      add(lamp, GEO.low, bulb, [0, 0.37, 0], 0.035);
-      const pool = add(lamp, GEO.plane, new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }), [0, 0.004, 0], [1.4, 0.95, 1], [-Math.PI / 2, 0, 0]);
-      pool.userData.receive = false;
-      refs.pools.push(pool.material);
-      cast(lamp);
+      m.show('classic', bankerLamp(table, x, 0.785, 0.05, refs, m.lampKit));
+      m.show('modern', ledLamp(table, x, 0.785, 0.3, m.kit));
     }
     [[-3.2, 0.15, 3], [3.25, -0.1, 2]].forEach(([x, rot, n]) => {
       for (let i = 0; i < n; i++) add(table, GEO.box, mat(new THREE.Color(pick(BOOK_COLORS)).getHex()), [x, 0.8 + i * 0.045, 0.12], [0.26 - i * 0.02, 0.04, 0.19], [0, rot + i * 0.2, 0]);
     });
     cast(table);
   }
-  for (const s of SEATS.filter((seat) => seat.kind === 'table')) {
-    const chair = new THREE.Group();
-    chair.position.set(s.x, 0, s.z);
-    room.add(chair);
-    add(chair, seatGeo, m.wood, [0, 0.43, 0]);
-    add(chair, cushionGeo, leather, [0, 0.48, 0.01]);
-    for (const x of [-0.2, 0.2]) {
-      for (const z of [-0.19, 0.19]) add(chair, GEO.cyl, m.darkWood, [x, 0.2, z], [0.022, 0.4, 0.022]);
-      add(chair, GEO.cyl, m.darkWood, [x, 0.72, -0.2], [0.022, 0.62, 0.022]);
-    }
-    add(chair, backGeo, m.wood, [0, 0.92, -0.21]);
-    add(chair, GEO.box, m.wood, [0, 0.7, -0.21], [0.38, 0.05, 0.03]);
-    for (const x of [-0.2, 0.2]) add(chair, GEO.box, m.darkWood, [x, 0.13, 0], [0.025, 0.025, 0.38]);
-    add(chair, GEO.box, m.darkWood, [0, 0.13, 0.19], [0.4, 0.025, 0.025]);
-    cast(chair);
-  }
+  SEATS.forEach((s, i) => {
+    if (s.kind !== 'table') return;
+    m.show('classic', woodChair(room, s.x, s.z, s.yaw, m.chairKit));
+    m.show('modern', officeChair(room, s.x, s.z, s.yaw, m.kit.fabrics[i % m.kit.fabrics.length], m.kit));
+    m.show('modern', laptop(room, s.x, 0.785, s.z + 0.5, m.kit, i % 4 === 1));
+  });
   for (const s of [-1, 1]) {
     for (const x of [3.2, 8.4]) {
       const col = new THREE.Group();
@@ -2815,14 +2945,14 @@ function sofa(parent, x, z, yaw, width, m) {
   return g;
 }
 
-function pouf(parent, x, z, color, m) {
+function pouf(parent, x, z, color, m, felt = color) {
   const g = new THREE.Group();
   g.position.set(x, 0, z);
   parent.add(g);
-  const velvet = mat(color, { roughness: 0.75 });
+  const velvet = m.swap(mat(color, { roughness: 0.75 }), { color: felt, roughness: 0.9 });
   add(g, new THREE.CylinderGeometry(0.3, 0.27, 0.34, 28), velvet, [0, 0.2, 0]);
   add(g, new THREE.SphereGeometry(0.3, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2), velvet, [0, 0.37, 0], [1, 0.16, 1]);
-  add(g, new THREE.TorusGeometry(0.285, 0.022, 8, 32), mat(new THREE.Color(color).multiplyScalar(0.7).getHex(), { roughness: 0.7 }), [0, 0.37, 0], 1, [Math.PI / 2, 0, 0]);
+  add(g, new THREE.TorusGeometry(0.285, 0.022, 8, 32), m.swap(mat(new THREE.Color(color).multiplyScalar(0.7).getHex(), { roughness: 0.7 }), { color: new THREE.Color(felt).multiplyScalar(0.7).getHex() }), [0, 0.37, 0], 1, [Math.PI / 2, 0, 0]);
   add(g, GEO.low, m.brass, [0, 0.418, 0], [0.028, 0.012, 0.028]);
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 + Math.PI / 4;
@@ -2879,9 +3009,9 @@ function floorLamp(parent, x, z, refs, m, poolTex) {
 }
 
 function buildLounge(room, refs, m) {
-  const leather = mat(0x7a3b26, { roughness: 0.5 });
-  const green = mat(0x2f5a48, { roughness: 0.6 });
-  const shade = mat(0xe9d2a6, { emissive: 0xffc27a, emissiveIntensity: 0.55, roughness: 0.6, side: THREE.DoubleSide });
+  const leather = m.swap(mat(0x7a3b26, { roughness: 0.5 }), { color: 0x59636e, roughness: 0.75 });
+  const green = m.swap(mat(0x2f5a48, { roughness: 0.6 }), { color: 0x2f6f73, roughness: 0.75 });
+  const shade = m.swap(mat(0xe9d2a6, { emissive: 0xffc27a, emissiveIntensity: 0.55, roughness: 0.6, side: THREE.DoubleSide }), { color: 0xf4f4f2, emissive: 0xdfe9ff });
   const poolTex = glowTexture('rgba(255,190,110,0.7)', 'rgba(255,190,110,0)');
   const rugTex = canvasTexture(384, 288, (g, w, h) => {
     g.fillStyle = '#23463b';
@@ -2897,7 +3027,8 @@ function buildLounge(room, refs, m) {
       g.stroke();
     }
   });
-  add(room, GEO.plane, mat(0xffffff, { map: rugTex }), [0, 0.006, 6.3], [6.2, 4.6, 1], [-Math.PI / 2, 0, 0]);
+  const rug = m.swap(mat(0xffffff, { map: rugTex }), { map: plainRugTexture('#8f989c', '#2f6f73') });
+  add(room, GEO.plane, rug, [0, 0.006, 6.3], [6.2, 4.6, 1], [-Math.PI / 2, 0, 0]);
   sofa(room, 0, 4.85, 0, 2.6, { leather, cushion: leather, darkWood: m.darkWood });
   sofa(room, 0, 7.75, Math.PI, 2.6, { leather, cushion: leather, darkWood: m.darkWood });
   const table = new THREE.Group();
@@ -2913,7 +3044,7 @@ function buildLounge(room, refs, m) {
 
   for (const s of [-1, 1]) {
     const x = s * 11.6;
-    add(room, GEO.plane, mat(0xffffff, { map: rugTex }), [x, 0.006, -0.1], [3.4, 5.0, 1], [-Math.PI / 2, 0, Math.PI / 2]);
+    add(room, GEO.plane, rug, [x, 0.006, -0.1], [3.4, 5.0, 1], [-Math.PI / 2, 0, Math.PI / 2]);
     for (const z of [-1.6, 1.4]) sofa(room, s * 11.4, z, -s * Math.PI / 2, 0.95, { leather: green, cushion: green, darkWood: m.darkWood });
     const side = new THREE.Group();
     side.position.set(s * 11.55, 0, -0.1);
@@ -2928,12 +3059,11 @@ function buildLounge(room, refs, m) {
 
   for (const [x, z] of [[-1.85, 4.7], [1.85, 7.9]]) floorLamp(room, x, z, refs, { brass: m.brass, shade }, poolTex);
 
-  const velvet = { cloth: mat(0x8a3a2e, { roughness: 0.7 }), cushion: mat(0x9c4636, { roughness: 0.75 }), darkWood: m.darkWood };
-  const moss = { cloth: mat(0x3d5c45, { roughness: 0.7 }), cushion: mat(0x4a6b52, { roughness: 0.75 }), darkWood: m.darkWood };
+  const { velvet, moss } = m.upholstery;
   for (const seat of SEATS) {
     if (seat.wing) continue;
     if (seat.kind === 'armchair') armchair(room, seat.x, seat.z, seat.yaw, Math.abs(seat.x) > 5 ? moss : velvet);
-    else if (seat.kind === 'pouf') pouf(room, seat.x, seat.z, Math.abs(seat.x) > 5 ? 0x2f6f73 : 0xc98f2e, { brass: m.brass, darkWood: m.darkWood });
+    else if (seat.kind === 'pouf') pouf(room, seat.x, seat.z, Math.abs(seat.x) > 5 ? 0x2f6f73 : 0xc98f2e, m, Math.abs(seat.x) > 5 ? 0x81b29a : 0xe07a5f);
   }
   for (const k of [-1, 1]) {
     sideTable(room, k * 7.95, 8.5, m, k < 0 ? 0xa44a3f : 0x355070);
@@ -3229,16 +3359,15 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     sun.intensity = th.sunI;
     refs.fireBase = th.fire;
     for (const l of refs.lamps) l.intensity = th.lamp;
-    refs.wall.color.set(th.wall);
+    const tone = refs.style === 'modern' ? th.modern : th;
+    refs.wall.color.set(tone.wall);
     refs.outside.color.set(th.outside);
     sun.color.set(seasons.theme(th === THEMES.dark) ?? th.sun);
-    refs.wainscot.color.set(th.wainscot);
+    refs.wainscot.color.set(tone.wainscot);
     refs.glass.color.set(th.glass);
     refs.glass.emissive.set(th.glass);
     refs.glass.emissiveIntensity = th.glassI;
-    refs.floor.color.set(th.floor);
-    refs.wingWall.color.set(th.wingWall);
-    refs.wingFloor.color.set(th.wingFloor);
+    for (const f of refs.floors) f.color.set(tone.floor);
   }
 
   function makeLabel(id) {
@@ -3825,6 +3954,14 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
       for (const w of list) addRemote(w);
     },
     walker: addRemote,
+    setStyle(key) {
+      refs.style = key === 'modern' ? 'modern' : 'classic';
+      applyLook(refs.look, refs.style);
+      for (const l of refs.lamps) l.color.set(refs.style === 'modern' ? 0xf1f4ff : 0xffc27a);
+      applyTheme();
+      kick();
+      return refs.style;
+    },
     setSeason(key) {
       seasons.set(key === 'auto' ? seasonOf() : key);
       applyTheme();

@@ -1,7 +1,7 @@
-const CACHE = 'oqyrman-v52';
+const CACHE = 'oqyrman-v53';
 const DATA = 'oqyrman-data';
 const MEDIA = 'oqyrman-media';
-const CV_CACHE = 'opencv-4.10';
+const CV_CACHE = 'opencv-4.10.0';
 const KEEP = [CACHE, DATA, MEDIA, CV_CACHE];
 const NETWORK_WAIT = 6000;
 const SHELL = ['/', '/index.html', '/theme.js', '/i18n.js', '/style.css', '/app.js', '/imaging.js', '/stickers.js', '/cv-worker.js', '/manifest.json', '/icons/icon-192.png', '/icons/favicon-48.png', '/hall3d.js', '/avatars/flame.webp', '/avatars/owl.webp', '/avatars/cat.webp', '/avatars/fox.webp', '/avatars/leopard.webp', '/avatars/leaf.webp', '/vendor/three.module.min.js'];
@@ -44,9 +44,8 @@ function cacheFirst(request, name) {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  const opencv = url.pathname.endsWith('/opencv.js');
-  if (url.origin !== location.origin && !opencv) return;
-  if (opencv) return e.respondWith(cacheFirst(e.request, CV_CACHE));
+  if (url.origin !== location.origin) return;
+  if (url.pathname.startsWith('/vendor/opencv-')) return e.respondWith(cacheFirst(e.request, CV_CACHE));
   if (url.pathname.startsWith('/uploads/')) return e.respondWith(cacheFirst(e.request, MEDIA));
   if (DATA_PATH.test(url.pathname)) return e.respondWith(networkFirst(e.request));
   if (SKIP_PATH.test(url.pathname)) return;

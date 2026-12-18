@@ -1266,16 +1266,22 @@ function choose(title, items, sub = '') {
   $('#menuTitle').textContent = title;
   $('#menuSub').textContent = sub;
   $('#menuSub').hidden = !sub;
-  const groups = [list.map((it, k) => [it, k]).filter(([it]) => !it.danger), list.map((it, k) => [it, k]).filter(([it]) => it.danger)];
-  $('#menuList').innerHTML = groups.filter((g) => g.length)
-    .map((g) => `<div class="menu-group">${g.map(([it, k]) => menuItemHTML(it, k)).join('')}</div>`).join('');
+  const groups = [];
+  let group = null;
+  list.forEach((it, k) => {
+    if (it.heading) groups.push(group = { head: it.heading, items: [] });
+    else if (!it.danger) (group || groups[groups.push(group = { head: '', items: [] }) - 1]).items.push([it, k]);
+  });
+  groups.push({ head: '', items: list.map((it, k) => [it, k]).filter(([it]) => it.danger) });
+  $('#menuList').innerHTML = groups.filter((g) => g.items.length)
+    .map((g) => `${g.head ? `<p class="menu-head">${esc(g.head)}</p>` : ''}<div class="menu-group">${g.items.map(([it, k]) => menuItemHTML(it, k)).join('')}</div>`).join('');
   show(menu);
   return new Promise((resolve) => {
     const done = (v) => { hide(menu); menu.onclick = null; menuClose = null; resolve(v); };
     menuClose = () => done(null);
     menu.onclick = (e) => {
       const b = e.target.closest('.menu-item');
-      if (b) done(list[+b.dataset.k].value);
+      if (b && !list[+b.dataset.k].heading) done(list[+b.dataset.k].value);
       else if (e.target === menu || e.target.closest('#menuX')) done(null);
     };
   });
@@ -2764,7 +2770,7 @@ const ZONES = {
   armchair: 'Кресло',
   pouf: 'Пуф',
   garden: 'Сад',
-  laptop: 'Медиатека',
+  desk: 'Восточный зал',
 };
 const seatTaken = () => new Set([...hall.readers.values()].map((r) => r.seat));
 function freeSeats(zone = '') {
@@ -2887,6 +2893,7 @@ function ensureHall3D() {
     $('#hall3d').hidden = false;
     $('.room').classList.replace('is-loading', 'is-3d');
     hall3d.setActive(view === 'hall');
+    applyStyle();
     applySeason();
     renderRoom();
   }).catch(hallFallback).finally(() => { hall3dLoading = false; });
@@ -2895,12 +2902,18 @@ $('#hallReset').onclick = () => { haptic(); hall3d?.reset(); };
 
 const SEASONS = {
   auto: { label: 'По календарю', icon: 'season', tone: 'indigo' },
-  classic: { label: 'Классика', icon: 'hall', tone: 'amber' },
+  classic: { label: 'Без украшений', icon: 'hall', tone: 'amber' },
   winter: { label: 'Зима', icon: 'snow', tone: 'sky' },
   spring: { label: 'Весна', icon: 'flower', tone: 'rose' },
   summer: { label: 'Лето', icon: 'sunny', tone: 'green' },
   autumn: { label: 'Осень', icon: 'leaf', tone: 'orange' },
 };
+const HALL_STYLES = {
+  classic: { label: 'Классический', sub: 'Дерево, камин и зелёные лампы', icon: 'hall', tone: 'amber' },
+  modern: { label: 'Современный', sub: 'Светлые столы, ноутбуки и LED-свет', icon: 'bolt', tone: 'sky' },
+};
+const stylePref = () => (HALL_STYLES[localStorage.getItem('hallStyle')] ? localStorage.getItem('hallStyle') : 'classic');
+const applyStyle = () => hall3d?.setStyle(stylePref());
 const seasonPref = () => (SEASONS[localStorage.getItem('hallSeason')] ? localStorage.getItem('hallSeason') : 'auto');
 function applySeason() {
   const shown = hall3d?.setSeason(seasonPref());
@@ -2915,12 +2928,22 @@ function applySeason() {
 $('#hallSeason').onclick = async () => {
   haptic();
   closeStickers();
-  const pref = seasonPref();
-  const pick = await choose(t('Сезон зала'), Object.entries(SEASONS).map(([value, s]) => ({
-    value, label: t(s.label), icon: s.icon, tone: s.tone, on: value === pref,
-    sub: value === 'auto' ? t('Меняется вместе с временем года') : '',
-  })), t('Видно только вам'));
+  const pref = seasonPref(), style = stylePref();
+  const pick = await choose(t('Оформление зала'), [
+    { heading: t('Стиль') },
+    ...Object.entries(HALL_STYLES).map(([value, s]) => ({ value: `style:${value}`, label: t(s.label), sub: t(s.sub), icon: s.icon, tone: s.tone, on: value === style })),
+    { heading: t('Сезон') },
+    ...Object.entries(SEASONS).map(([value, s]) => ({
+      value, label: t(s.label), icon: s.icon, tone: s.tone, on: value === pref,
+      sub: value === 'auto' ? t('Меняется вместе с временем года') : '',
+    })),
+  ], t('Видно только вам'));
   if (!pick) return;
+  if (pick.startsWith('style:')) {
+    localStorage.setItem('hallStyle', pick.slice(6));
+    applyStyle();
+    return;
+  }
   localStorage.setItem('hallSeason', pick);
   applySeason();
 };

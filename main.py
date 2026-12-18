@@ -46,7 +46,6 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Oqyrman", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 GOOGLE = "https://accounts.google.com"
-OPENCV = "https://docs.opencv.org https://cdn.jsdelivr.net"
 PAGE_CSP = "; ".join([
     "default-src 'self'",
     f"script-src 'self' {GOOGLE}/gsi/client",
@@ -61,7 +60,7 @@ PAGE_CSP = "; ".join([
     "form-action 'self'",
     "frame-ancestors 'none'",
 ])
-WORKER_CSP = f"default-src 'none'; script-src 'self' {OPENCV} 'unsafe-eval' 'wasm-unsafe-eval'; connect-src {OPENCV}"
+WORKER_CSP = "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",

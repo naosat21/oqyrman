@@ -1,20 +1,14 @@
 'use strict';
 
-const SOURCES = [
-  'https://docs.opencv.org/4.10.0/opencv.js',
-  'https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js',
-];
+const OPENCV = '/vendor/opencv-4.10.0.js';
 let ready = null;
 
 function loadCv() {
   if (ready) return ready;
   ready = (async () => {
     self.postMessage({ type: 'loading' });
-    let lastErr;
-    for (const url of SOURCES) {
-      try { importScripts(url); break; } catch (e) { lastErr = e; }
-    }
-    if (typeof cv === 'undefined') throw lastErr || new Error('OpenCV не загрузился');
+    importScripts(OPENCV);
+    if (typeof cv === 'undefined') throw new Error('OpenCV не загрузился');
     if (cv instanceof Promise) self.cv = await cv;
     else if (!cv.Mat) await new Promise((r) => { cv.onRuntimeInitialized = r; });
     self.postMessage({ type: 'ready' });
