@@ -4,6 +4,7 @@ import { GEO, THEMES, add, applyLook, approach, clamp, lerp, outlineMaterial, pi
 import { CATS, buildCharacter } from './scene/characters.js';
 import { Avatar, Librarian, Pet, Reader, Remote, Visitor, Walker } from './scene/actors.js';
 import { buildRoom } from './scene/room.js';
+import { watchQuality } from './scene/quality.js';
 import { MY_SHELF_BOOKS, buildMyShelf } from './scene/myshelf.js';
 import { buildSeasons, seasonOf } from './scene/seasons.js';
 export { MY_SHELF_BOOKS };
@@ -23,6 +24,7 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   container.prepend(canvas);
 
   const scene = new THREE.Scene();
@@ -575,14 +577,34 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
   let frame = 0;
   let last = 0;
   let elapsed = 0;
+  let cost = 0;
+  let calm = false;
+  let shadowAt = 0;
+  const still = () => !avatar && !pointers.size && !keys.size && Math.abs(goal.yaw - view.yaw) + Math.abs(goal.dist - view.dist) < 0.02;
+  // Behind an open book the hall needs few frames; a phone also rests while nobody moves the camera.
+  const frameGap = () => (calm ? 60 : small && still() ? 30 : 14);
+  const quality = watchQuality(renderer, resize);
   function loop(now) {
     frame = 0;
     if (!running()) return;
-    const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016);
+    if (last && now - last < frameGap()) {
+      frame = requestAnimationFrame(loop);
+      return;
+    }
+    const gap = last ? now - last : 0;
+    const dt = Math.min(calm ? 0.1 : 0.05, gap ? gap / 1000 : 0.016);
     last = now;
+    if (now - shadowAt > 60) {
+      shadowAt = now;
+      renderer.shadowMap.needsUpdate = true;
+    }
     elapsed += dt;
+    // A new resolution clears the canvas, so it is set before drawing.
+    if (!calm && gap) quality.frame(gap, frameGap());
+    const began = performance.now();
     step(dt, elapsed);
     renderer.render(scene, camera);
+    cost += (performance.now() - began - cost) * 0.1;
     frame = requestAnimationFrame(loop);
   }
 
@@ -845,7 +867,10 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     kick();
   });
   io.observe(container);
-  const ro = new ResizeObserver(resize);
+  const ro = new ResizeObserver(() => {
+    resize();
+    if (running()) renderer.render(scene, camera);
+  });
   ro.observe(container);
   const mo = new MutationObserver(applyTheme);
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -903,6 +928,7 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
   }
 
   return {
+    stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, ratio: renderer.getPixelRatio(), ms: +cost.toFixed(1) }),
     sync,
     walk(info) {
       if (!info) return stopWalk();
@@ -938,6 +964,7 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
     setStyle(key) {
       refs.style = key === 'modern' ? 'modern' : 'classic';
       applyLook(refs.look, refs.style);
+      shadowAt = 0;
       for (const l of refs.lamps) l.color.set(refs.style === 'modern' ? 0xf1f4ff : 0xffc27a);
       applyTheme();
       kick();
@@ -1000,6 +1027,9 @@ export function mount(container, labels, { onSelect, onMove, onSeat, onNear, onA
       actor.poke();
       kick();
       return true;
+    },
+    calm(on) {
+      calm = on;
     },
     setActive(on) {
       active = on;

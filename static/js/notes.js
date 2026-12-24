@@ -118,11 +118,13 @@ async function loadAllNotes() {
   if (!notesLoaded) $('#allNotes').innerHTML = `<li class="notes-empty">${t('Загрузка…')}</li>`;
   try {
     allNotes = overlayNotes(await api.allNotes());
+    renderFacts();
     notesLoaded = true;
   } catch (err) {
     toast(err.message, { ok: false });
   }
   if (view === 'notes') renderAllNotes();
+  if (view === 'today') renderDailyQuote();
 }
 
 function renderAllNotes() {

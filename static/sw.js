@@ -1,4 +1,4 @@
-const CACHE = 'oqyrman-v56';
+const CACHE = 'oqyrman-v62';
 const DATA = 'oqyrman-data';
 const MEDIA = 'oqyrman-media';
 const CV_CACHE = 'opencv-4.10.0';
@@ -7,17 +7,18 @@ const NETWORK_WAIT = 6000;
 const SHELL = [
   '/', '/index.html', '/manifest.json', '/cv-worker.js', '/hall3d.js', '/vendor/three.module.min.js', '/icons/icon-192.png',
   '/icons/favicon-48.png', '/avatars/flame.webp', '/avatars/owl.webp', '/avatars/cat.webp', '/avatars/fox.webp', '/avatars/leopard.webp',
-  '/avatars/leaf.webp', '/style.css', '/css/glass.css', '/css/features.css', '/theme.js', '/i18n/kk.js', '/i18n/kk-features.js',
+  '/avatars/leaf.webp', '/style.css', '/css/glass.css', '/css/features.css', '/css/desktop.css', '/img/hall.webp', '/img/room.webp', '/theme.js', '/i18n/kk.js', '/i18n/kk-features.js',
   '/i18n.js', '/imaging.js', '/stickers.js', '/js/core.js', '/js/ui.js', '/js/sync.js', '/js/settings.js', '/js/auth.js', '/js/shelves.js',
-  '/js/nav.js', '/js/camera.js', '/js/viewer.js', '/js/pdf-file.js', '/js/pdf-reader.js', '/js/notes.js', '/js/quotes-data.js',
+  '/js/nav.js', '/js/camera.js', '/js/viewer.js', '/js/book-text.js', '/js/pdf-file.js', '/js/pdf-flip.js', '/js/pdf-reader.js', '/js/text-reader.js',
+  '/js/share-card.js', '/js/recap.js', '/js/reads.js', '/js/home.js', '/js/today.js', '/js/welcome.js', '/room3d.js', '/js/notes.js', '/js/quotes-data.js',
   '/js/quotes.js', '/js/profile.js', '/js/account.js', '/js/session.js', '/js/hall-socket.js', '/js/hall-room.js', '/js/hall-seats.js',
   '/js/hall-scene.js', '/js/hall-walk.js', '/js/hall-stickers.js', '/js/hall-sound.js', '/js/hall-panel.js', '/js/hall-reader.js',
   '/js/hall-stats.js', '/js/rewards.js', '/js/clubs.js', '/js/push.js', '/js/boot.js', '/scene/actors.js', '/scene/characters.js',
   '/scene/furniture.js', '/scene/garden.js', '/scene/gear.js', '/scene/kit.js', '/scene/layout.js', '/scene/motion.js',
-  '/scene/myshelf.js', '/scene/room.js', '/scene/seasons.js', '/scene/wing.js',
+  '/scene/myshelf.js', '/scene/room.js', '/scene/seasons.js', '/scene/wing.js', '/scene/bake.js', '/scene/quality.js', '/scene/homeware.js',
 ];
 const DATA_PATH = /^\/(?:books(?:\/[0-9a-f-]{36}\/notes)?|shelves|notes|clubs|auth\/(?:me|config)|hall\/stats|push\/config)$/;
-const SKIP_PATH = /^\/(books|shelves|notes|auth|hall|ws|clubs|push|rewards|account)(\/|$)/;
+const SKIP_PATH = /^\/(books|shelves|notes|auth|hall|ws|clubs|push|rewards|account|home|recap)(\/|$)/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -21,8 +21,8 @@ def now_iso() -> str:
 
 def to_api(book: dict) -> dict:
     return {
-        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "status", "scale", "facing", "page", "pages", "created_at", "notes_count")},
-        "pdf": {"size": book["file"]["size"]} if book["file"] else None,
+        **{k: book[k] for k in ("id", "shelf_id", "title", "author", "status", "scale", "facing", "page", "pages", "opened_at", "finished_at", "created_at", "notes_count")},
+        "pdf": {"size": book["file"]["size"], "format": book["file"]["format"]} if book["file"] else None,
         "images": {
             kind: {"url": storage.get_image_url(img["image_path"]), "width": img["width"], "height": img["height"]}
             for kind, img in book["images"].items()

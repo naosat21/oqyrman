@@ -1,8 +1,8 @@
 'use strict';
 
 function hallFallback() {
-  $('.room').classList.remove('is-loading');
-  $('.room').classList.add('is-failed');
+  $('#hallView .room').classList.remove('is-loading');
+  $('#hallView .room').classList.add('is-failed');
 }
 function ensureHall3D() {
   if (hall3d || hall3dLoading) return;
@@ -13,7 +13,7 @@ function ensureHall3D() {
     hall3d = m.mount($('#hall3d'), $('#hallLabels'), { onSelect: openReader, onMove: queueWalk, onSeat: pickSeat, onNear: nearSeat, onArrive: sitAt, onShelf: openRewards });
     if (!hall3d) return hallFallback();
     $('#hall3d').hidden = false;
-    $('.room').classList.replace('is-loading', 'is-3d');
+    $('#hallView .room').classList.replace('is-loading', 'is-3d');
     hall3d.setActive(view === 'hall');
     applyStyle();
     applySeason();

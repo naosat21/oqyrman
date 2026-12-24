@@ -1,10 +1,10 @@
 'use strict';
 
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
-const hallFull = () => $('.room').classList.contains('is-full');
+const hallFull = () => $('#hallView .room').classList.contains('is-full');
 function setHallFull(on) {
   if (hallFull() === on) return;
-  const room = $('.room');
+  const room = $('#hallView .room');
   room.classList.toggle('is-full', on);
   document.documentElement.classList.toggle('hall-full', on);
   const label = t(on ? 'Свернуть' : 'На весь экран');
@@ -27,6 +27,8 @@ for (const type of ['fullscreenchange', 'webkitfullscreenchange']) {
 }
 
 function renderRoom() {
+  if (view === 'today') renderNowIn();
+  if (atHome()) return syncHome();
   if (hall3d) {
     const list = [...hall.readers.values()]
       .filter((r) => r.seat >= 0 && r.seat < hall.seats)
@@ -76,7 +78,7 @@ function renderHallPanel() {
         ${hall.moving ? `<p class="my-stroll">${icon('hall')}${esc(t('Выберите подсвеченное свободное место в зале'))}</p>` : ''}
         ${book ? `<div class="session-actions">${book.pdf
     ? `<button id="openPdf" type="button" class="btn primary">${icon('book-open')}${esc(t(book.page ? 'Продолжить' : 'Открыть книгу'))}${book.page ? ` · ${book.page}` : ''}</button>`
-    : `<button id="attachPdf" type="button" class="btn soft">${icon('file')}${esc(t('Загрузить PDF этой книги'))}</button>`}</div>` : ''}
+    : `<button id="attachPdf" type="button" class="btn soft">${icon('file')}${esc(t('Загрузить файл этой книги'))}</button>`}</div>` : ''}
         <div class="session-actions">
           ${walking ? `<button id="backSeat" type="button" class="btn primary">${icon('hall')}${esc(t('Вернуться на место'))}</button>` : ''}
           ${!walking && seatKinds.length && here(r) ? `<button id="moveSeat" type="button" class="btn">${icon('arrange')}${esc(t(hall.moving ? 'Отмена' : 'Пересесть'))}</button>` : ''}
@@ -115,8 +117,8 @@ function renderHallPanel() {
     <h3>${t('Сесть читать')}</h3>
     <div class="pick-books" id="pickBooks">${order.map((b) => `
       <button class="pick${b.id === hall.bookId ? ' on' : ''}" data-id="${b.id}">
-        <img src="${thumbOf(b).url}" alt="" loading="lazy"><span>${esc(b.title || t('Без названия'))}</span>${b.pdf ? '<em class="pick-pdf">PDF</em>' : ''}
-      </button>`).join('')}<button class="pick pick-add" type="button" data-upload>${icon('file')}<span>${esc(t('Загрузить PDF'))}</span></button></div>
+        <img src="${thumbOf(b).url}" alt="" loading="lazy"><span>${esc(b.title || t('Без названия'))}</span>${b.pdf ? `<em class="pick-pdf">${fileKind(b)}</em>` : ''}
+      </button>`).join('')}<button class="pick pick-add" type="button" data-upload>${icon('file')}<span>${esc(t('Загрузить файл'))}</span></button></div>
     <div class="seat-pick">
       <div class="seat-head"><b>${esc(t('Место'))}</b><small id="seatNote"></small></div>
       <div class="chips seat-zones" id="seatZones"></div>

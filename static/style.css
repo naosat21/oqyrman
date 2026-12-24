@@ -244,7 +244,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.45; }
   background: linear-gradient(var(--wood-hi), var(--wood-side)); box-shadow: 0 8px 16px -6px var(--shadow);
 }
 .shelf.filler { pointer-events: none; opacity: .78; }
-.cabinet { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 26px -2px 0; pointer-events: none; }
+.cabinet { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; margin: 26px -2px 0; pointer-events: none; }
 .cabinet i {
   position: relative; border-radius: 4px;
   background:
@@ -256,8 +256,8 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.45; }
   content: ""; position: absolute; top: 50%; width: 11px; height: 11px; margin-top: -5px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #f8e2a6, #b4862f 70%); box-shadow: 0 2px 3px rgba(0, 0, 0, .4);
 }
-.cabinet i:first-child::after { right: 14px; }
-.cabinet i:last-child::after { left: 14px; }
+.cabinet i:nth-child(odd)::after { right: 14px; }
+.cabinet i:nth-child(even)::after { left: 14px; }
 #app { overflow-x: clip; }
 .shelf.filler + .shelf.filler { margin-top: 26px; }
 @media (max-width: 380px) { :root { --shelf-h: 156px; } }

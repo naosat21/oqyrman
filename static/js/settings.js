@@ -55,6 +55,9 @@ window.addEventListener('langchange', () => {
   renderAuthMode();
   if (!me) return;
   renderAll();
+  if (hm.on) renderHome();
+  if (cr.data) renderCoread();
+  if (recapSheet.isOpen() && rc.data) { $('#recapName').textContent = recapName(); renderRecap(); }
   if (view === 'profile') renderProfile();
   if (vw.book) {
     $('#viewerMeta').textContent = t('Добавлена {date}', { date: fmtDate(vw.book.created_at, true) });

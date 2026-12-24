@@ -15,6 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Cookie, HTTPException, Query, Re
 import db
 import mailer
 from ratelimit import RateLimiter
+from storage import MAX_PDF_BYTES, MB
 from schemas import (
     Credentials, GoogleCredential, PasswordChange, PasswordReset, PasswordResetRequest, ProfilePatch, Registration,
     contains_identity,
@@ -122,6 +123,8 @@ def _public(user: dict) -> dict:
         "reminder_minute": user.get("reminder_minute"),
         "notify_clubs": user.get("notify_clubs", True),
         "shelf_style": user.get("shelf_style") or "classic",
+        "tz_offset": user.get("tz_offset") or 0,
+        "welcomed": user.get("welcomed", True),
         "has_password": bool(user.get("password_hash")),
         "delete_with": delete_mode(user),
     }
@@ -153,6 +156,7 @@ def config():
         "password_login": not GOOGLE_CLIENT_ID,
         "password_reset": mailer.ready and not GOOGLE_CLIENT_ID,
         "idle_minutes": int(SESSION_IDLE.total_seconds() // 60),
+        "max_pdf_mb": MAX_PDF_BYTES // MB,
     }
 
 def _verify_google(credential: str) -> dict:

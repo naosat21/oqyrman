@@ -9,7 +9,7 @@ from storage import MAX_PDF_BYTES, MAX_UPLOAD_BYTES
 MAX_MULTIPART_BYTES = MAX_UPLOAD_BYTES + 256 * 1024
 MAX_JSON_BYTES = 256 * 1024
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-PRIVATE_PATH = re.compile(r"^/(books|shelves|notes|auth|hall|clubs|push|rewards|account)(/|$)")
+PRIVATE_PATH = re.compile(r"^/(books|shelves|notes|auth|hall|clubs|push|rewards|account|home|recap)(/|$)")
 PDF_UPLOAD = re.compile(r"^/books/[0-9a-f-]{36}/file$")
 SINGLE_RANGE = re.compile(rb"^bytes=(\d{1,15}-\d{0,15}|-\d{1,15})$")
 

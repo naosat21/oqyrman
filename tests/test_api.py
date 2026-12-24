@@ -86,7 +86,7 @@ class Pdf(Base):
         book = self.book(c)
         self.assertIsNone(book["pdf"])
         r = self.upload(c, book)
-        self.assertEqual(r.json()["pdf"], {"size": len(PDF)})
+        self.assertEqual(r.json()["pdf"], {"size": len(PDF), "format": "pdf"})
         r = c.get(f"/books/{book['id']}/file")
         self.assertEqual(r.content, PDF)
         self.assertEqual(r.headers["cache-control"], "private, no-store")
@@ -205,7 +205,7 @@ class Account(Base):
         self.assertEqual(data["profile"]["email"], c.email)
         for secret in ("password_hash", "scrypt", "token", "p256dh", "Чужая", other.email):
             self.assertNotIn(secret, raw)
-        self.assertEqual(archive.read(f"pdf/{book['id']}.pdf"), PDF)
+        self.assertEqual(archive.read(f"books/{book['id']}.pdf"), PDF)
         self.assertIn(f"photos/{book['id']}/cover.webp", archive.namelist())
         self.assertIn("'=1+1", archive.read("notes.csv").decode("utf-8-sig"))
         self.assertEqual(list(storage.TEMP_DIR.iterdir()), [])
@@ -274,6 +274,145 @@ class Uploads(Base):
     def test_static_types(self):
         for path in ("/js/core.js", "/vendor/pdfjs/pdf.min.mjs"):
             self.assertIn("text/javascript", root.get(path).headers["content-type"])
+
+
+def epub(names=("mimetype", "META-INF/container.xml", "a.xhtml"), body=b"x"):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in names:
+            z.writestr(name, body)
+    return out.getvalue()
+
+
+class TextBooks(Base):
+    def test_epub_and_fb2(self):
+        c = self.user()
+        book = self.book(c)
+        body = epub()
+        r = self.upload(c, book, body, "application/epub+zip")
+        self.assertEqual((r.status_code, r.json()["pdf"]), (200, {"size": len(body), "format": "epub"}), r.text)
+        self.assertEqual(c.get(f"/books/{book['id']}/file").content, body)
+        fb2 = b'\xef\xbb\xbf<?xml version="1.0" encoding="utf-8"?><FictionBook><body/></FictionBook>'
+        r = self.upload(c, book, fb2, "application/x-fictionbook+xml")
+        self.assertEqual(r.json()["pdf"]["format"], "fb2")
+        got = c.get(f"/books/{book['id']}/file")
+        self.assertEqual((got.content, got.headers["content-type"]), (fb2, "application/octet-stream"))
+        self.assertIn("sandbox", got.headers["content-security-policy"])
+        self.assertEqual(len([p for p in (storage.UPLOAD_DIR / "files" / c.id).iterdir()]), 1)
+
+    def test_wrong_content_is_refused(self):
+        c = self.user()
+        book = self.book(c)
+        for body, kind in (
+            (epub(("a.txt",)), "application/epub+zip"), (b"PK\x03\x04garbage", "application/epub+zip"), (PDF, "application/epub+zip"),
+            (b"<html><script>1</script></html>", "application/x-fictionbook+xml"), (b"<?xml version='1.0'?><svg/>", "application/x-fictionbook+xml"),
+            (b"", "application/x-fictionbook+xml"), (epub(), "application/zip"),
+        ):
+            self.assertEqual(self.upload(c, book, body, kind).status_code, 415, (kind, body[:20]))
+        bomb = epub(("META-INF/container.xml", "a", "b", "c"), b"0" * 41 * storage.MB)
+        self.assertEqual(self.upload(c, book, bomb, "application/epub+zip").status_code, 413)
+        self.assertEqual(list(storage.TEMP_DIR.iterdir()), [])
+
+
+class Together(Base):
+    def test_progress_and_spoilers(self):
+        a, b, stranger = self.user("A"), self.user("B"), self.user("C")
+        club = a.post("/clubs", json={"name": "Клуб"}).json()
+        b.post("/clubs/join", json={"code": club["invite"]})
+        mine, his = self.book(a, title="Абай жолы"), self.book(b)
+        a.patch(f"/books/{mine['id']}", json={"page": 30, "pages": 100})
+        r = a.post(f"/clubs/{club['id']}/reads", json={"title": "Абай жолы", "book_id": mine["id"]})
+        self.assertEqual(r.status_code, 201, r.text)
+        url = f"/clubs/reads/{r.json()['id']}"
+        self.assertEqual(b.post(url + "/posts", json={"text": "рано"}).status_code, 409)
+        self.assertEqual(b.put(url + "/me", json={"book_id": mine["id"]}).status_code, 404)
+        self.assertEqual(b.put(url + "/me", json={"book_id": his["id"]}).status_code, 200)
+        self.assertEqual(a.post(url + "/posts", json={"text": "Тайна раскрыта"}).status_code, 201)
+        for r in (b.get(url), b.get("/clubs/reads"), b.put(url + "/me", json={"percent": 29.9})):
+            self.assertNotIn("Тайна", r.text)
+            self.assertNotIn(mine["id"], r.text)
+        self.assertTrue(b.get(url).json()["posts"][0]["hidden"])
+        b.patch(f"/books/{his['id']}", json={"page": 61, "pages": 200})
+        seen = b.get(url).json()
+        self.assertEqual((seen["posts"][0]["text"], [r["percent"] for r in seen["readers"]]), ("Тайна раскрыта", [30.5, 30.0]))
+        post = seen["posts"][0]["id"]
+        self.assertEqual(b.delete(f"{url}/posts/{post}").status_code, 404)
+        self.assertEqual(b.delete(url).status_code, 403)
+        for r in (stranger.get(url), stranger.put(url + "/me", json={}), stranger.post(url + "/posts", json={"text": "x"}), stranger.delete(url),
+                  stranger.post(f"/clubs/{club['id']}/reads", json={"title": "x"})):
+            self.assertEqual(r.status_code, 404)
+        a.delete(f"/clubs/{club['id']}/members/{b.id}")
+        self.assertEqual(b.get(url).status_code, 404)
+        self.assertEqual([r["name"] for r in a.get(url).json()["readers"]], ["A"])
+        self.assertEqual(a.delete(url).status_code, 204)
+
+
+class Home(Rewards):
+    test_earning_and_wearing = test_gear_is_visible_in_the_hall = None
+
+    def test_furniture_must_be_earned(self):
+        c = self.user()
+        home = c.get("/home").json()
+        self.assertTrue(home["items"])
+        place = lambda *kinds: {"wall": "sky", "floor": "oak", "items": [{"item": k, "x": 0, "z": 0} for k in kinds]}
+        self.assertEqual(c.put("/home", json=place("armchair")).status_code, 403)
+        self.assertEqual(c.put("/home", json=place("desk", "desk")).status_code, 422)
+        self.assertEqual(c.put("/home", json={**place(), "items": [{"item": "desk", "x": 90, "z": 0}]}).status_code, 422)
+        self.book(c, status="read")
+        self.assertTrue(next(i for i in c.get("/home").json()["catalog"] if i["id"] == "armchair")["earned"])
+        self.assertEqual(c.put("/home", json=place("armchair", "desk")).status_code, 204)
+        self.assertEqual([i["item"] for i in c.get("/home").json()["items"]], ["armchair", "desk"])
+        self.assertEqual(c.put("/rewards/gear", json={"items": ["armchair"]}).status_code, 422)
+
+    def test_guests_come_by_link_only(self):
+        a, b = self.user("A"), self.user("B")
+        code = a.post("/home/invite").json()["code"]
+        room = b.get(f"/home/visit/{code}").json()
+        self.assertEqual((room["name"], room["mine"]), ("A", False))
+        self.assertEqual(b.get("/home/visit/" + "x" * 16).status_code, 404)
+        with a.websocket_connect("/ws/hall") as wa, b.websocket_connect("/ws/hall") as wb:
+            self.wait(wa, "room"), self.wait(wb, "room")
+            wa.send_json({"type": "view", "room": 0, "home": "me"})
+            wb.send_json({"type": "view", "room": 0, "home": code})
+            self.assertEqual(self.wait(wa, "room")["club"], self.wait(wb, "room")["club"])
+            wb.send_json({"type": "walk", "x": 1, "z": 1, "yaw": 0})
+            self.assertEqual(self.wait(wa, "walk")["name"], "B")
+            wb.send_json({"type": "sit", "book_id": self.book(b)["id"], "minutes": 15})
+            self.assertEqual(self.wait(wb, "error")["message"], "Читать можно в зале")
+            a.put("/home", json={"wall": "rose", "floor": "tile", "items": []})
+            self.wait(wb, "home_changed")
+            self.assertEqual(a.delete("/home/invite").status_code, 204)
+            self.wait(wb, "home_closed")
+            self.assertIsNone(self.wait(wb, "room")["club"])
+            wb.send_json({"type": "view", "room": 0, "home": code})
+            self.wait(wb, "home_closed")
+        self.assertEqual(b.get(f"/home/visit/{code}").status_code, 404)
+
+
+class Recap(Base):
+    def test_month_and_year(self):
+        c = self.user()
+        now = datetime.now(timezone.utc)
+        book = self.book(c, title="Кочевники", author="Есенберлин")
+        url = f"/books/{book['id']}"
+        for page in (3, 10, 5, 300, 305):
+            c.patch(url, json={"page": page, "pages": 400})
+        c.patch(url, json={"status": "read"})
+        self.session(c.id, 0)
+        month = c.get("/recap", params={"at": f"{now:%Y-%m}"}).json()
+        self.assertEqual((month["pages"], [b["title"] for b in month["finished"]], month["active_days"]), (15, ["Кочевники"], 1))
+        self.assertGreater(month["minutes"], 0)
+        year = c.get("/recap", params={"at": f"{now:%Y}"}).json()
+        self.assertEqual((len(year["bars"]), sum(year["bars"])), (12, month["minutes"]))
+        self.assertEqual(c.get("/recap", params={"at": "2020"}).json()["minutes"], 0)
+        self.assertEqual(c.get("/recap", params={"at": "2020-13"}).status_code, 422)
+        c.patch(url, json={"status": "reading"})
+        self.assertEqual(c.get("/recap", params={"at": f"{now:%Y}"}).json()["finished"], [])
+
+    def test_welcome_is_shown_once(self):
+        c = self.user()
+        self.assertFalse(c.get("/auth/me").json()["welcomed"])
+        self.assertTrue(c.patch("/auth/me", json={"welcomed": True}).json()["welcomed"])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import json
 import logging
 import zipfile
 from datetime import datetime, timedelta, timezone
+from pathlib import PurePosixPath
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
@@ -33,6 +34,12 @@ EXPORT_QUERIES = {
                         "FROM reading_sessions WHERE user_id = %s ORDER BY started_at",
     "clubs": "SELECT c.name, m.role, m.joined_at FROM club_members m JOIN clubs c ON c.id = m.club_id "
              "WHERE m.user_id = %s ORDER BY m.joined_at",
+    "club_reads": "SELECT r.title, r.author, m.joined_at FROM club_read_members m JOIN club_reads r ON r.id = m.read_id "
+                  "WHERE m.user_id = %s ORDER BY m.joined_at",
+    "club_posts": "SELECT r.title AS book, p.percent, p.text, p.created_at FROM club_read_posts p "
+                  "JOIN club_reads r ON r.id = p.read_id WHERE p.user_id = %s ORDER BY p.created_at",
+    "pages_by_day": "SELECT day::text AS day, pages FROM reading_days WHERE user_id = %s ORDER BY day",
+    "room": "SELECT wall, floor, items FROM homes WHERE user_id = %s",
     "rewards": "SELECT item, earned_at FROM user_rewards WHERE user_id = %s ORDER BY earned_at",
     "notification_devices": "SELECT lang, created_at FROM push_subscriptions WHERE user_id = %s ORDER BY created_at",
 }
@@ -64,9 +71,9 @@ def _build(user_id: str, target) -> None:
             raise HTTPException(401, "Нужно войти")
         data = {name: conn.execute(sql, (user_id,)).fetchall() for name, sql in EXPORT_QUERIES.items()}
         images = conn.execute("SELECT book_id, kind, image_path AS path FROM book_images WHERE user_id = %s", (user_id,)).fetchall()
-        pdfs = conn.execute("SELECT book_id, path FROM book_files WHERE user_id = %s", (user_id,)).fetchall()
+        ebooks = conn.execute("SELECT book_id, path FROM book_files WHERE user_id = %s", (user_id,)).fetchall()
     media = [(f"photos/{i['book_id']}/{i['kind']}.webp", i["path"]) for i in images]
-    media += [(f"pdf/{f['book_id']}.pdf", f["path"]) for f in pdfs]
+    media += [(f"books/{f['book_id']}{PurePosixPath(f['path']).suffix}", f["path"]) for f in ebooks]
     files = [(name, storage.path_of(key)) for name, key in media]
     files = [(name, path) for name, path in files if path.is_file()]
     if not storage.has_room(sum(path.stat().st_size for _, path in files)):

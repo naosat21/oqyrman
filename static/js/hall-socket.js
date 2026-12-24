@@ -73,7 +73,8 @@ function onHallMessage(m) {
       hall.durations = m.durations;
       setHallMe(m.me);
       if (walking) flushWalk(true);
-      if (hall.want !== undefined && !m.me) enterSpace(hall.want);
+      if (hm.on) viewHome();
+      else if (hall.want !== undefined && !m.me) enterSpace(hall.want);
       hall.want = undefined;
       break;
     case 'room':
@@ -90,31 +91,32 @@ function onHallMessage(m) {
     case 'walk':
       if (!here(m)) break;
       hall.walkers.set(m.id, m);
-      hall3d?.walker(m);
-      renderRoomTabs();
+      stage3d()?.walker(m);
+      atHome() ? renderHomeGuests() : renderRoomTabs();
       break;
     case 'unwalk':
       if (!here(m)) break;
       hall.walkers.delete(m.id);
-      hall3d?.unwalk(m.id);
-      renderRoomTabs();
+      stage3d()?.unwalk(m.id);
+      atHome() ? renderHomeGuests() : renderRoomTabs();
       break;
     case 'gear': {
       if (!here(m)) break;
       const mine = hall.me?.id === m.id;
       for (const list of [hall.readers, hall.walkers]) { const r = list.get(m.id); if (r) r.gear = m.gear; }
       if (mine) hall.me.gear = m.gear;
-      hall3d?.wear(m.id, m.gear);
+      stage3d()?.wear(m.id, m.gear);
       break;
     }
     case 'walk_taken':
+      if (hm.on) toast(t('Вы гуляете с другого устройства'));
       if (walking) {
         setWalking(false, false);
         toast(t('Вы гуляете с другого устройства'));
       }
       break;
     case 'sticker':
-      if (here(m) && STICKERS[m.sticker]) hall3d?.sticker(m.id, stickerHTML(m.sticker, esc(t(STICKERS[m.sticker].label))));
+      if (here(m) && STICKERS[m.sticker]) stage3d()?.sticker(m.id, stickerHTML(m.sticker, esc(t(STICKERS[m.sticker].label))));
       break;
     case 'strolling': {
       const r = hall.readers.get(m.id);
@@ -158,6 +160,15 @@ function onHallMessage(m) {
       if (clubOpen === m.club) closeClub();
       toast(t('Клуб больше недоступен'), { ok: false });
       renderRoomTabs();
+      break;
+    case 'home_changed':
+      homeChanged();
+      break;
+    case 'home_closed':
+      homeClosed();
+      break;
+    case 'club_post':
+      onClubPost(m);
       break;
     case 'me':
       setHallMe(m.reader);

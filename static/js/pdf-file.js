@@ -1,6 +1,6 @@
 'use strict';
 
-const PDF_MAX = 100 * 1024 * 1024;
+const pdfLimit = () => authConfig?.max_pdf_mb || 5;
 const PDF_BASE = '/vendor/pdfjs/';
 let pdfLib = null;
 const loadPdfLib = () => (pdfLib ??= import(PDF_BASE + 'pdf.min.mjs').then((lib) => {
@@ -18,11 +18,11 @@ async function openPdf(source) {
 }
 
 function pdfError(err) {
-  if (err instanceof ApiError) return err.message;
+  if (err instanceof ApiError || err instanceof BookError) return err.message;
   if (err?.name === 'PasswordException') return t('PDF защищён паролем. Загрузите файл без пароля');
   if (err?.name === 'InvalidPDFException') return t('Файл повреждён или это не PDF');
   if (navigator.onLine === false) return t('Нет подключения к интернету');
-  return t('Не удалось открыть PDF');
+  return t('Не удалось открыть книгу');
 }
 
 const pdfText = (s) => String(s || '').replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 200);
@@ -57,12 +57,12 @@ function showPdfJob(label, part = null) {
   show(box);
 }
 
-function uploadPdf(bookId, file) {
+function uploadPdf(bookId, file, format) {
   return new Promise((resolve, reject) => {
     const xhr = pdfJob.xhr = new XMLHttpRequest();
     xhr.open('PUT', `/books/${bookId}/file`);
-    xhr.setRequestHeader('Content-Type', 'application/pdf');
-    xhr.upload.onprogress = (e) => e.lengthComputable && showPdfJob(t('Загрузка PDF…'), e.loaded / e.total);
+    xhr.setRequestHeader('Content-Type', BOOK_FORMATS[format]);
+    xhr.upload.onprogress = (e) => e.lengthComputable && showPdfJob(t('Загрузка книги…'), e.loaded / e.total);
     xhr.upload.onload = () => showPdfJob(t('Проверяем файл…'));
     xhr.onload = () => {
       let body = {};
@@ -82,19 +82,23 @@ addEventListener('beforeunload', (e) => { if (pdfJob.busy) e.preventDefault(); }
 // Uploads the file into `book`, or makes a new book with the first page as its cover.
 async function addPdf(file, { book = null, shelfId = null } = {}) {
   if (pdfJob.busy) return toast(t('Дождитесь окончания предыдущей загрузки'), { ok: false });
-  if (file.size > PDF_MAX) return toast(t('PDF больше 100 МБ'), { ok: false });
+  const format = formatOf(file);
+  if (!format) return toast(t('Нужен файл PDF, EPUB или FB2'), { ok: false });
+  if (file.size > pdfLimit() * 1048576) return toast(t('Файл больше {n} МБ', { n: pdfLimit() }), { ok: false });
   if (isOffline()) return toast(t('Нет подключения к интернету'), { ok: false });
   Object.assign(pdfJob, { busy: true, stopped: false, xhr: null });
   const owner = me.id;
   const stopped = () => { if (pdfJob.stopped || me?.id !== owner) throw new ApiError(t('Загрузка отменена')); };
   let made = null;
   try {
-    showPdfJob(t('Открываем PDF…'));
-    const info = await pdfInfo(file);
+    showPdfJob(t('Открываем книгу…'));
+    if (format === 'fb2' && !/\.fb2$/i.test(file.name)) file = new File([await unpackFb2(await file.arrayBuffer())], file.name.replace(/\.zip$/i, ''));
+    if (file.size > pdfLimit() * 1048576) throw new BookError(t('Файл больше {n} МБ', { n: pdfLimit() }));
+    const info = await (format === 'pdf' ? pdfInfo(file) : bookInfo(file, format));
     stopped();
     if (!book) made = await api.create('cover', info.cover, shelfId);
     stopped();
-    let data = await uploadPdf((book || made).id, file);
+    let data = await uploadPdf((book || made).id, file, format);
     const patch = { pages: info.pages };
     if (made) Object.assign(patch, { title: info.title, author: info.author });
     data = { ...data, ...await request('/books/' + data.id, json('PATCH', patch)).catch(() => ({})) };
@@ -126,9 +130,10 @@ $('#filePdf').onchange = async () => {
   if (target.book) {
     if (vw.book === book) renderPdfBox();
     if (view === 'hall') renderHallPanel();
-    return toast(t('PDF добавлен'), { label: t('Читать'), action: () => openPdfReader(book) });
+    return toast(t('Файл добавлен'), { label: t('Читать'), action: () => openPdfReader(book) });
   }
   renderAll(book.id);
+  if (welcomeSheet.isOpen()) renderWelcome();
   if (view === 'hall') {
     hall.bookId = book.id;
     renderHallPanel();
@@ -140,14 +145,15 @@ async function addBook(shelfId) {
   haptic();
   const pick = await choose(t('Добавить книгу'), [
     { value: 'photo', icon: 'camera', tone: 'amber', label: t('Сфотографировать'), sub: t('Корешок и обложка бумажной книги') },
-    { value: 'pdf', icon: 'file', tone: 'red', label: t('Загрузить PDF'), sub: t('Читайте прямо в зале · до 100 МБ') },
+    { value: 'pdf', icon: 'file', tone: 'red', label: t('Загрузить файл'), sub: t('PDF, EPUB или FB2 · до {n} МБ', { n: pdfLimit() }) },
   ]);
   const shelf = typeof shelfId === 'string' ? shelfId : null;
   if (pick === 'photo') startAdd(shelf);
   if (pick === 'pdf') pickPdf({ shelfId: shelf });
 }
 
-const pageText = (book) => (book.page ? t('Страница {a} из {b}', { a: book.page, b: book.pages || '?' }) : book.pages ? t('Страниц: {n}', { n: book.pages }) : 'PDF');
+const pageText = (book) => (book.page ? t('Страница {a} из {b}', { a: book.page, b: book.pages || '?' }) : book.pages ? t('Страниц: {n}', { n: book.pages }) : t('Файл книги'));
+const fileKind = (book) => (book.pdf?.format || 'pdf').toUpperCase();
 const sizeText = (bytes) => t('{n} МБ', { n: Math.max(0.1, bytes / 1048576).toFixed(1).replace('.', ',') });
 
 function renderPdfBox() {
@@ -155,13 +161,13 @@ function renderPdfBox() {
   if (!book) return;
   const part = book.pages && book.page ? Math.round((book.page / book.pages) * 100) : 0;
   $('#pdfBox').innerHTML = `<div class="vcard-head"><h3>${esc(t('Электронная книга'))}</h3></div>` + (book.pdf
-    ? `<div class="pdf-state"><span class="tile red">${icon('file')}</span><span class="cell-label"><b>${esc(pageText(book))}</b><small>PDF · ${esc(sizeText(book.pdf.size))}</small></span>
-        <button type="button" class="icon-btn" data-pdf="more" aria-label="${esc(t('Действия с PDF'))}">${icon('more')}</button></div>
+    ? `<div class="pdf-state"><span class="tile red">${icon('file')}</span><span class="cell-label"><b>${esc(pageText(book))}</b><small>${fileKind(book)} · ${esc(sizeText(book.pdf.size))}</small></span>
+        <button type="button" class="icon-btn" data-pdf="more" aria-label="${esc(t('Действия с файлом'))}">${icon('more')}</button></div>
       ${part ? `<div class="pdf-part"><i style="width:${part}%"></i></div>` : ''}
       <div class="pdf-go"><button type="button" class="btn primary" data-pdf="read">${icon('book-open')}${esc(t(book.page ? 'Продолжить' : 'Читать'))}</button>
       <button type="button" class="btn" data-pdf="hall">${icon('hall')}${esc(t('Читать в зале'))}</button></div>`
-    : `<p class="pdf-note">${esc(t('Загрузите PDF этой книги и читайте её здесь или в зале. Файл видите только вы.'))}</p>
-      <button type="button" class="btn soft" data-pdf="add">${icon('file')}${esc(t('Загрузить PDF'))}</button>`);
+    : `<p class="pdf-note">${esc(t('Загрузите PDF, EPUB или FB2 этой книги и читайте её здесь или в зале. Файл видите только вы.'))}</p>
+      <button type="button" class="btn soft" data-pdf="add">${icon('file')}${esc(t('Загрузить файл'))}</button>`);
 }
 
 $('#pdfBox').onclick = async (e) => {
@@ -176,16 +182,16 @@ $('#pdfBox').onclick = async (e) => {
     if (hall.me) return hall.me.book_id === book.id ? openPdfReader(book) : toast(t('Вы уже читаете другую книгу. Сначала закончите сессию'), { ok: false });
     return $('#hallPanel').scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
-  const pick = await choose(t('Действия с PDF'), [
+  const pick = await choose(t('Действия с файлом'), [
     { value: 'replace', icon: 'retake', tone: 'sky', label: t('Заменить файл'), sub: t('Отметка о странице сбросится') },
-    { value: 'delete', icon: 'trash', label: t('Удалить PDF'), danger: true },
+    { value: 'delete', icon: 'trash', label: t('Удалить файл'), danger: true },
   ]);
   if (pick === 'replace') return pickPdf({ book });
-  if (pick !== 'delete' || !await ask(t('Удалить PDF?'), t('Книга, заметки и цитаты останутся на полке.'), t('Удалить'))) return;
+  if (pick !== 'delete' || !await ask(t('Удалить файл?'), t('Книга, заметки и цитаты останутся на полке.'), t('Удалить'))) return;
   try {
     await request(`/books/${book.id}/file`, { method: 'DELETE' });
     Object.assign(book, { pdf: null, page: null, pages: null });
     if (vw.book === book) renderPdfBox();
-    toast(t('PDF удалён'));
+    toast(t('Файл удалён'));
   } catch (err) { toast(err.message, { ok: false }); }
 };

@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/features.css">
+  <link rel="stylesheet" href="/css/desktop.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -89,6 +90,14 @@
       <symbol id="i-lantern" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0M7.500 6h9M7.500 9h9l1 9h-11zM8 21h8M12 12v3"/></symbol>
       <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 8l4 4 4-7 4 7 4-4-2 11H6z"/></symbol>
       <symbol id="i-wings" viewBox="0 0 24 24"><path d="M12 9C10 5 6 4 2.500 5c0 6 3 9.500 9.500 10.500C18.500 14.500 21.500 11 21.500 5 18 4 14 5 12 9zM12 9v10"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4.5l8 7M6 10v9.5h12V10M10 19.5v-5h4v5"/></symbol>
+      <symbol id="i-sofa" viewBox="0 0 24 24"><path d="M6 11V8a2.5 2.5 0 0 1 2.5-2.5h7A2.5 2.5 0 0 1 18 8v3M4 11a2 2 0 0 1 2 2v2h12v-2a2 2 0 1 1 3.5 1.300V18h-19v-3.700A2 2 0 0 1 4 11zM6 18v2M18 18v2"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4.5 15.5 20l-3.5-6.5zM12 13.5 20 4.5"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v11H11l-4.5 3.5v-3.5H4z"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9.5h14V11h-1"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20v-7M12 20V5M19 20v-10"/></symbol>
+      <symbol id="i-today" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/></symbol>
     </defs>
   </svg>
 
@@ -175,6 +184,58 @@
 
   <div id="app" hidden>
    <div id="navbar" class="navbar" aria-hidden="true"><span id="navTitle"></span></div>
+    <section id="todayView" class="page today" hidden>
+      <header class="top">
+        <div class="top-text"><h1 id="todayHello">Сегодня</h1><p id="todayDate" class="count"></p></div>
+        <div class="top-actions">
+          <button class="lang-btn" aria-label="Сменить язык"><svg class="ic"><use href="#i-globe"/></svg><span class="lang-code"></span></button>
+          <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+      <div class="today-grid">
+        <section id="todayBook" class="hero-card hero-book" aria-label="Книга"></section>
+        <section id="todayGoal" class="hero-card" aria-label="Цель на день"></section>
+        <button id="todayHall" type="button" class="hero-card now-in"></button>
+        <div id="todayQuote"></div>
+        <section id="todayReads" hidden></section>
+        <section id="todayShelf" class="today-shelf" hidden></section>
+        <nav id="todayLinks" class="hero-links" aria-label="Разделы">
+          <button type="button" class="hero-link" data-go="home"><span class="tile teal"><svg class="ic"><use href="#i-home"/></svg></span><b>Моя комната</b><small>Мебель за чтение</small></button>
+          <button type="button" class="hero-link" data-go="recap"><span class="tile indigo"><svg class="ic"><use href="#i-chart"/></svg></span><b>Итоги</b><small>Месяц и год</small><span id="todayStats" class="hero-stats"></span></button>
+          <button type="button" class="hero-link" data-go="rewards"><span class="tile amber"><svg class="ic"><use href="#i-medal"/></svg></span><b>Награды</b><small>За книги и серии</small><span id="todayNext" class="hero-next"></span></button>
+        </nav>
+      </div>
+    </section>
+
+    <section id="homeView" class="hall" hidden>
+      <header class="top">
+        <div class="top-text"><h1 id="homeTitle">Моя комната</h1><p id="homeSub" class="count"></p></div>
+        <div class="top-actions">
+          <span id="homeConn" class="conn" hidden>Подключение…</span>
+          <button id="homeBack" type="button" class="btn soft"><svg class="ic"><use href="#i-hall"/></svg><span>В зал</span></button>
+          <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
+        </div>
+      </header>
+      <div id="homeRoom" class="room home-room is-loading">
+        <div class="hall-loader" aria-live="polite"><i></i><span>Открываем комнату…</span></div>
+        <div id="home3d" class="hall3d" hidden>
+          <div id="homeLabels" class="h3-labels"></div>
+          <p id="homeHint" class="h3-hint"></p>
+          <div id="homeTools" class="home-tools" hidden><b id="homeToolName"></b>
+            <button id="homeRotate" type="button" aria-label="Повернуть" title="Повернуть"><svg class="ic"><use href="#i-retake"/></svg></button>
+            <button id="homeRemove" type="button" aria-label="Убрать" title="Убрать"><svg class="ic"><use href="#i-trash"/></svg></button></div>
+          <div class="h3-dock" role="toolbar" aria-label="Управление комнатой">
+            <button id="homeEdit" type="button" class="dock-btn main" aria-pressed="false"><svg class="ic"><use href="#i-sofa"/></svg><span>Обставить</span></button>
+            <button id="homeSticker" type="button" class="dock-btn"><svg class="ic"><use href="#i-sticker"/></svg><span>Стикеры</span></button>
+            <button id="homeInvite" type="button" class="dock-btn"><svg class="ic"><use href="#i-users"/></svg><span>Гости</span></button>
+          </div>
+          <div id="homeStickers" class="sticker-tray" role="dialog" aria-label="Стикеры" hidden></div>
+        </div>
+        <p class="hall-fallback">3D-комната не поддерживается на этом устройстве. Попробуйте другой браузер.</p>
+      </div>
+      <div id="homePanel" class="hall-panel" hidden></div>
+    </section>
+
    <div id="shelfView">
     <header class="top">
       <div class="top-text">
@@ -291,6 +352,7 @@
         </div>
       </header>
       <div class="page-body narrow">
+       <div class="pf-side">
         <section class="profile-hero">
           <div id="profileAvatar" class="avatar hero"></div>
           <b id="profileName"></b>
@@ -306,6 +368,8 @@
           </label>
           <div class="cell-block"><div id="charPicker" class="char-picker"></div></div>
         </section>
+       </div>
+       <div class="pf-main">
         <h3 class="group-title">Настройки</h3>
         <section class="group">
           <button id="themeRow" type="button" class="cell">
@@ -320,6 +384,12 @@
             <span id="langValue" class="cell-value"></span>
             <svg class="ic chev"><use href="#i-chev"/></svg>
           </button>
+        </section>
+        <h3 class="group-title">Чтение</h3>
+        <section class="group">
+          <button id="recapRow" type="button" class="cell"><span class="tile indigo"><svg class="ic"><use href="#i-chart"/></svg></span><span class="cell-label">Итоги месяца и года</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          <button id="homeRow" type="button" class="cell"><span class="tile teal"><svg class="ic"><use href="#i-home"/></svg></span><span class="cell-label">Моя комната</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          <button id="welcomeRow" type="button" class="cell"><span class="tile amber"><svg class="ic"><use href="#i-magic"/></svg></span><span class="cell-label">Знакомство с приложением</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
         </section>
         <h3 class="group-title">Уведомления</h3>
         <section class="group">
@@ -371,15 +441,18 @@
             <svg class="ic chev"><use href="#i-chev"/></svg>
           </button>
         </section>
-        <p class="group-foot">В архиве — книги, фото, PDF, заметки и история чтения.</p>
+        <p class="group-foot">В архиве — книги, фото, файлы, заметки и история чтения.</p>
+       </div>
       </div>
     </section>
 
     <nav class="tabbar" aria-label="Меню">
+      <div class="side-brand"><img src="/icons/icon-192.png" alt="">Oqyrman</div>
       <i class="tab-lens" aria-hidden="true"></i>
-      <button class="tab on" data-tab="shelf"><svg class="ic"><use href="#i-shelf"/></svg><span>Книги</span></button>
+      <button class="tab on" data-tab="today"><svg class="ic"><use href="#i-today"/></svg><span>Сегодня</span></button>
+      <button class="tab" data-tab="shelf"><svg class="ic"><use href="#i-shelf"/></svg><span>Книги</span></button>
       <button class="tab" data-tab="hall"><svg class="ic"><use href="#i-hall"/></svg><span>Зал</span></button>
-      <button id="addBtn" class="tab-add" aria-label="Добавить книгу"><svg class="ic"><use href="#i-plus"/></svg></button>
+      <button id="addBtn" class="tab-add" aria-label="Добавить книгу"><svg class="ic"><use href="#i-plus"/></svg><span>Добавить книгу</span></button>
       <button class="tab" data-tab="notes"><svg class="ic"><use href="#i-quote"/></svg><span>Цитаты</span></button>
       <button class="tab" data-tab="profile"><i id="tabAvatar" class="tab-av"></i><span>Профиль</span></button>
     </nav>
@@ -536,13 +609,17 @@
       <button id="prClose" type="button" class="pr-btn" aria-label="Закрыть книгу" title="Закрыть книгу"><svg class="ic"><use href="#i-close"/></svg></button>
       <b id="prTitle"></b>
       <span id="prTimer" class="pr-timer" hidden><svg class="ic"><use href="#i-clock"/></svg><span></span></span>
+      <button id="prTalk" type="button" class="pr-btn" aria-label="Обсуждение" title="Обсуждение" hidden><svg class="ic"><use href="#i-chat"/></svg></button>
       <button id="prToc" type="button" class="pr-btn" aria-label="Содержание" title="Содержание" hidden><svg class="ic"><use href="#i-list"/></svg></button>
+      <button id="prFind" type="button" class="pr-btn" aria-label="Поиск в книге" title="Поиск в книге"><svg class="ic"><use href="#i-search"/></svg></button>
+      <button id="prSpread" type="button" class="pr-btn" aria-label="Две страницы" hidden><svg class="ic"><use href="#i-book-open"/></svg></button>
       <button id="prPaper" type="button" class="pr-btn" aria-label="Цвет страницы" title="Цвет страницы"><svg class="ic"><use href="#i-palette"/></svg></button>
       <button id="prZoomOut" type="button" class="pr-btn" aria-label="Уменьшить" title="Уменьшить"><svg class="ic"><use href="#i-minus"/></svg></button>
       <button id="prZoomIn" type="button" class="pr-btn" aria-label="Увеличить" title="Увеличить"><svg class="ic"><use href="#i-plus"/></svg></button>
     </header>
     <div id="prStage" class="pr-stage" tabindex="-1">
-      <div id="prSheet" class="pr-sheet"><canvas id="prCanvas"></canvas><div id="prText" class="textLayer"></div></div>
+      <div id="prSheet" class="pr-sheet"><div id="prLeft" class="pr-slot left"></div><div id="prRight" class="pr-slot right"></div></div>
+      <div id="prText" class="tx" lang="ru" hidden><div class="tx-view"></div></div>
     </div>
     <i class="pr-spin" aria-hidden="true"></i>
     <button id="prQuote" type="button" class="btn primary pr-quote" hidden><svg class="ic"><use href="#i-quote"/></svg><span>Сохранить цитату</span></button>
@@ -555,8 +632,53 @@
     </footer>
   </div>
   <div id="pdfJob" class="pdf-job" role="status" hidden><span></span><div><i></i></div><button id="pdfJobStop" type="button" aria-label="Отменить загрузку"><svg class="ic"><use href="#i-close"/></svg></button></div>
-  <input id="filePdf" type="file" accept="application/pdf,.pdf" hidden>
+  <input id="filePdf" type="file" accept=".pdf,.epub,.fb2,.zip,application/pdf,application/epub+zip" hidden>
 
+  <div id="coreadSheet" class="overlay" hidden>
+    <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="coreadTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="coreadTitle"></h2><p id="coreadSub" class="sub"></p></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="coreadBody" class="coread-body"></div>
+    </section>
+  </div>
+  <div id="cardSheet" class="overlay" hidden>
+    <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="cardTitle">Карточка цитаты</h2></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="card-preview"><canvas id="cardCanvas" role="img" aria-label="Предпросмотр карточки"></canvas></div>
+      <div id="cardStyles" class="home-swatches" role="group" aria-label="Стиль карточки"></div>
+      <div id="cardSizes" class="seg small"><button type="button" data-size="post">Пост</button><button type="button" data-size="story">Сторис</button></div>
+      <div class="club-invite-actions"><button id="cardShare" type="button" class="btn primary"><svg class="ic"><use href="#i-share"/></svg><span>Поделиться</span></button><button id="cardSave" type="button" class="btn"><svg class="ic"><use href="#i-download"/></svg><span>Сохранить</span></button></div>
+    </section>
+  </div>
+  <div id="recapSheet" class="overlay" hidden>
+    <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="recapTitle">Итоги чтения</h2></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div class="recap-nav"><div id="recapSeg" class="seg small"><button type="button" data-span="month">Месяц</button><button type="button" data-span="year">Год</button></div>
+        <div class="recap-when"><button id="recapPrev" type="button" class="icon-btn" aria-label="Назад"><svg class="ic"><use href="#i-back"/></svg></button><b id="recapName" aria-live="polite"></b><button id="recapNext" type="button" class="icon-btn flip" aria-label="Вперёд"><svg class="ic"><use href="#i-back"/></svg></button></div></div>
+      <div id="recapBody" class="recap-body"></div>
+      <button id="recapShare" type="button" class="btn primary big"><svg class="ic"><use href="#i-share"/></svg><span>Поделиться картинкой</span></button>
+    </section>
+  </div>
+  <div id="welcomeSheet" class="overlay" hidden>
+    <section class="sheet tall-sheet welcome-sheet" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head"><div class="sheet-title"><h2 id="welcomeTitle"></h2></div><button type="button" class="icon-btn sheet-close" aria-label="Пропустить"><svg class="ic"><use href="#i-close"/></svg></button></div>
+      <p id="welcomeText" class="welcome-text"></p>
+      <div id="welcomeBody"></div>
+      <div class="welcome-foot"><button id="welcomeBackBtn" type="button" class="btn plain">Назад</button><span id="welcomeDots" class="welcome-dots" aria-hidden="true"></span><button id="welcomeNext" type="button" class="btn primary"></button></div>
+    </section>
+  </div>
   <div id="rewardSheet" class="overlay" hidden>
     <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="rewardTitle">
       <div class="grabber"></div>
@@ -587,7 +709,7 @@
         <h2 id="deleteTitle">Удаление аккаунта</h2>
         <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
-      <p class="delete-lead">Навсегда удалятся книги, фото, PDF, заметки, цитаты, награды и статистика. Клубы с другими участниками перейдут к одному из них.</p>
+      <p class="delete-lead">Навсегда удалятся книги, фото, файлы, заметки, цитаты, награды и статистика. Клубы с другими участниками перейдут к одному из них.</p>
       <p class="delete-lead">Перед удалением можно скачать свои данные в профиле.</p>
       <label class="form-line"><span id="deleteLabel"></span><input id="deleteInput" maxlength="254" autocapitalize="off" spellcheck="false" aria-describedby="deleteErr"></label>
       <small id="deleteErr" class="field-error" role="alert" hidden></small>
@@ -758,6 +880,8 @@
         </div>
         <p class="group-foot">Вступить может любой, у кого есть ссылка. Если она попала не к тем людям, создайте новую — старая перестанет работать.</p>
       </div>
+      <h3 class="group-title">Читаем вместе</h3>
+      <div id="clubReads" class="group"></div>
       <h3 class="group-title">Участники</h3>
       <ul id="clubMembers" class="group club-members"></ul>
       <div id="clubActions" class="group club-actions"></div>
@@ -779,8 +903,11 @@
   <script src="/js/nav.js"></script>
   <script src="/js/camera.js"></script>
   <script src="/js/viewer.js"></script>
+  <script src="/js/book-text.js"></script>
   <script src="/js/pdf-file.js"></script>
+  <script src="/js/pdf-flip.js"></script>
   <script src="/js/pdf-reader.js"></script>
+  <script src="/js/text-reader.js"></script>
   <script src="/js/notes.js"></script>
   <script src="/js/quotes-data.js"></script>
   <script src="/js/quotes.js"></script>
@@ -800,6 +927,12 @@
   <script src="/js/rewards.js"></script>
   <script src="/js/clubs.js"></script>
   <script src="/js/push.js"></script>
+  <script src="/js/share-card.js"></script>
+  <script src="/js/recap.js"></script>
+  <script src="/js/reads.js"></script>
+  <script src="/js/home.js"></script>
+  <script src="/js/today.js"></script>
+  <script src="/js/welcome.js"></script>
   <script src="/js/boot.js"></script>
 </body>
 </html>

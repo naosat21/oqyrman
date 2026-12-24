@@ -12,24 +12,29 @@ function quoteOfDay() {
   if (own.length && day % 2 === 0) {
     const n = own[Math.floor(day / 2) % own.length], book = bookOf(n);
     const by = book ? [book.title || t('Без названия'), book.author].filter(Boolean).join(' · ') + (n.page ? t(' · стр. {n}', { n: n.page }) : '') : '';
-    return { text: n.text, by, book: book?.id };
+    return { text: n.text, by, book: book?.id, card: { text: n.text, title: book?.title || t('Без названия'), author: book?.author || '', cover: book ? thumbOf(book).url : null } };
   }
   const list = DAILY_QUOTES[LANG] || DAILY_QUOTES.ru;
   const [text, by] = list[(own.length ? Math.floor(day / 2) : day) % list.length];
-  return { text, by: by || t('Народная мудрость') };
+  const from = by || t('Народная мудрость');
+  return { text, by: from, card: { text, title: from, author: '', cover: null } };
 }
 
 function renderDailyQuote() {
   const q = quoteOfDay();
-  $('#dailyQuote').innerHTML = `<div class="quote-hero"><span class="quote-hero-label">${icon('magic')}${esc(t('Цитата дня'))}<time>${esc(fmtDate(new Date().toISOString()))}</time></span>
+  const html = `<div class="quote-hero"><span class="quote-hero-label">${icon('magic')}${esc(t('Цитата дня'))}<time>${esc(fmtDate(new Date().toISOString()))}</time></span>
     <blockquote>${esc(q.text)}</blockquote>
     <div class="quote-hero-foot">${q.book ? `<button type="button" class="quote-hero-book" data-book="${esc(q.book)}">${esc(q.by)}</button>` : `<span>${esc(q.by)}</span>`}
-      <button type="button" class="quote-hero-copy" data-copy aria-label="${esc(t('Копировать'))}" title="${esc(t('Копировать'))}">${icon('copy')}</button></div></div>`;
+      <button type="button" class="quote-hero-copy" data-copy aria-label="${esc(t('Копировать'))}" title="${esc(t('Копировать'))}">${icon('copy')}</button>
+      <button type="button" class="quote-hero-copy" data-card aria-label="${esc(t('Сделать картинку'))}" title="${esc(t('Сделать картинку'))}">${icon('image')}</button></div></div>`;
+  $('#dailyQuote').innerHTML = $('#todayQuote').innerHTML = html;
 }
-$('#dailyQuote').onclick = (e) => {
+$('#dailyQuote').onclick = $('#todayQuote').onclick = (e) => {
   const book = books.find((b) => b.id === e.target.closest('[data-book]')?.dataset.book);
   if (book) return openViewer(book);
-  if (e.target.closest('[data-copy]')) copyQuote(quoteOfDay());
+  const q = quoteOfDay();
+  if (e.target.closest('[data-copy]')) copyQuote(q);
+  if (e.target.closest('[data-card]')) openCard(q.card);
 };
 
 async function copyQuote({ text, by }) {
@@ -74,10 +79,10 @@ function renderQuoteTable() {
       return `<tr data-id="${esc(n.id)}"><td class="q-text"><p>${esc(n.text)}</p></td>
         <td class="q-book">${book ? `<button type="button" data-book="${esc(book.id)}"><img src="${esc(thumbOf(book).url)}" alt="" loading="lazy"><span><b>${esc(book.title || t('Без названия'))}</b><small>${esc(book.author)}</small></span></button>` : ''}</td>
         <td class="q-page num" data-label="${esc(t('Стр.'))}">${n.page || '—'}</td><td class="q-date">${esc(fmtDate(n.created_at))}</td>
-        <td class="q-acts"><button type="button" data-act="copy" aria-label="${esc(t('Копировать'))}">${icon('copy')}</button><button type="button" data-act="edit" aria-label="${esc(t('Изменить'))}">${icon('edit')}</button><button type="button" data-act="delete" aria-label="${esc(t('Удалить'))}">${icon('trash')}</button></td></tr>`;
+        <td class="q-acts"><button type="button" data-act="card" aria-label="${esc(t('Сделать картинку'))}" title="${esc(t('Сделать картинку'))}">${icon('image')}</button><button type="button" data-act="copy" aria-label="${esc(t('Копировать'))}">${icon('copy')}</button><button type="button" data-act="edit" aria-label="${esc(t('Изменить'))}">${icon('edit')}</button><button type="button" data-act="delete" aria-label="${esc(t('Удалить'))}">${icon('trash')}</button></td></tr>`;
     }).join('')}</tbody></table>`
     : `<div class="quotes-empty"><span class="tile rose">${icon('quote')}</span><b>${esc(t(all ? 'Ничего не найдено' : 'Цитат пока нет'))}</b>
-      <small>${esc(t(all ? 'Измените поиск или выберите другую книгу' : 'Выделите текст в PDF-книге или добавьте цитату вручную'))}</small></div>`;
+      <small>${esc(t(all ? 'Измените поиск или выберите другую книгу' : 'Выделите текст в книге или добавьте цитату вручную'))}</small></div>`;
 }
 
 $('#quoteTable').onclick = async (e) => {
@@ -97,6 +102,7 @@ $('#quoteTable').onclick = async (e) => {
     const from = bookOf(note);
     return copyQuote({ text: note.text, by: from && [from.author, from.title].filter(Boolean).join(', ') });
   }
+  if (act === 'card') return cardFromNote(note);
   if (act === 'edit') return openQuoteForm(note);
   if (!await ask(t('Удалить цитату?'), t('Её нельзя будет восстановить.'), t('Удалить'))) return;
   try {
@@ -148,4 +154,4 @@ $('#quoteForm').onsubmit = async (e) => {
     toast(t('Цитата сохранена'));
   } catch (err) { toast(err.message, { ok: false }); } finally { btn.disabled = false; }
 };
-setInterval(() => { if (me && view === 'notes' && qt.day !== localDay()) { qt.day = localDay(); renderDailyQuote(); } }, 60000);
+setInterval(() => { if (me && (view === 'notes' || view === 'today') && qt.day !== localDay()) { qt.day = localDay(); renderDailyQuote(); } }, 60000);

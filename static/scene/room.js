@@ -4,6 +4,9 @@ import { BOOK_COLORS, GEO, THEMES, add, blob, canvasTexture, cast, catalogTextur
 import { armchair, bankerLamp, chandelier, column, floorLamp, laptop, ledBar, ledLamp, officeChair, pottedPlant, pouf, sideTable, sofa, woodChair } from './furniture.js';
 import { buildWing } from './wing.js';
 import { buildGarden } from './garden.js';
+import { bake } from './bake.js';
+
+const cellOf = (p) => (p.x > HALF_W ? (p.z > 1 ? 'lounge' : 'media') : p.z > ARCADE_Z ? 'garden' : p.z > 3.4 ? 'south' : p.x < 0 ? 'west' : 'east');
 
 export function buildRoom(scene, refs) {
   const room = new THREE.Group();
@@ -381,6 +384,7 @@ export function buildRoom(scene, refs) {
   for (const f of refs.fire) f.matrixAutoUpdate = true;
   for (const o of refs.live) o.traverse((x) => { x.matrixAutoUpdate = true; });
   door.matrixAutoUpdate = true;
+  bake(room, { live: [...refs.fire, ...refs.live], anchors: [...Object.values(walls), door, refs.fountain.group], only: look.only, cellOf });
 }
 
 export function buildArcade(room, refs, m, bookcase) {

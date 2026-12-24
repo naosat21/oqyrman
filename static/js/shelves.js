@@ -124,6 +124,7 @@ function bookSize(book, H, maxW = Infinity) {
 function renderAll(dropId) {
   renderShelves(dropId);
   fillMyShelf();
+  renderTodayView();
 }
 
 async function loadLibrary() {
@@ -222,7 +223,7 @@ function fillBookcase() {
   if ($('#shelfView').hidden || !shelves.length) return;
   const root = getComputedStyle(document.documentElement);
   const step = shelfHeight() + parseFloat(root.getPropertyValue('--board-h')) + 26;
-  const bar = $('.tabbar').getBoundingClientRect().top;
+  const bar = $('.tabbar').getBoundingClientRect().top || innerHeight - 28; // a side menu starts at the very top
   const end = shelvesEl.getBoundingClientRect().bottom + scrollY;
   const free = bar - 20 - end;
   const n = Math.min(2, Math.max(0, Math.floor(free / step)));
@@ -232,7 +233,7 @@ function fillBookcase() {
   }
   const rest = free - n * step - 26;
   if (rest >= 64) {
-    const cab = shelvesEl.appendChild(Object.assign(document.createElement('div'), { className: 'cabinet', innerHTML: '<i></i><i></i>' }));
+    const cab = shelvesEl.appendChild(Object.assign(document.createElement('div'), { className: 'cabinet', innerHTML: '<i></i><i></i>'.repeat(Math.max(1, Math.round(shelvesEl.clientWidth / 760))) }));
     cab.setAttribute('aria-hidden', 'true');
     cab.style.height = Math.min(rest, 420) + 'px';
   }
@@ -420,7 +421,7 @@ async function shelfMenu(s) {
   const i = shelves.indexOf(s);
   const n = shelfBooks(s.id).length;
   const act = await choose(shelfTitle(s), [
-    { value: 'add', icon: 'camera', tone: 'teal', label: t('Добавить книгу сюда'), sub: t('Камера, галерея или PDF') },
+    { value: 'add', icon: 'camera', tone: 'teal', label: t('Добавить книгу сюда'), sub: t('Камера, галерея или файл книги') },
     { value: 'rename', icon: 'edit', tone: 'blue', label: t('Переименовать') },
     i > 0 && { value: 'up', icon: 'up', tone: 'indigo', label: t('Поднять выше') },
     i < shelves.length - 1 && { value: 'down', icon: 'down', tone: 'indigo', label: t('Опустить ниже') },

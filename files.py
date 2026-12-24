@@ -1,6 +1,7 @@
-"""PDF files of books: private upload and download."""
+"""Electronic books (PDF, EPUB, FB2): private upload and download."""
 import logging
 import uuid
+import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -18,10 +19,14 @@ log = logging.getLogger("files")
 router = APIRouter()
 uploads = RateLimiter(limit=40, window=60 * 60)
 uploading: set[str] = set()
-PDF_MAGIC = b"%PDF-"
-TOO_BIG = f"PDF больше {storage.MAX_PDF_BYTES // storage.MB} МБ"
-QUOTA = "Место для PDF закончилось. Удалите ненужные файлы"
-NOT_PDF = "Это не PDF-файл"
+FORMATS = {"application/pdf": "pdf", "application/epub+zip": "epub", "application/x-fictionbook+xml": "fb2"}
+MAGIC = {"pdf": b"%PDF-", "epub": b"PK\x03\x04", "fb2": b""}
+SERVED_AS = {"pdf": "application/pdf", "epub": "application/epub+zip", "fb2": "application/octet-stream"}
+MAX_ENTRIES = 5000
+MAX_UNPACKED = 120 * storage.MB
+TOO_BIG = f"Файл больше {storage.MAX_PDF_BYTES // storage.MB} МБ"
+QUOTA = "Место для книг закончилось. Удалите ненужные файлы"
+NOT_A_BOOK = "Нужен файл PDF, EPUB или FB2"
 FILE_HEADERS = {
     "Cache-Control": "private, no-store",
     "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -43,7 +48,7 @@ def _check_quota(user_id: str, book_id: str, size: int) -> None:
         raise HTTPException(507, "На сервере закончилось место")
 
 
-def _attach(user_id: str, book_id: str, key: str, size: int) -> str | None:
+def _attach(user_id: str, book_id: str, key: str, size: int, kind: str) -> str | None:
     """Links the stored file to the book and returns the key of the file it replaced."""
     with db.connect() as conn:
         conn.execute("SELECT 1 FROM users WHERE id = %s FOR UPDATE", (user_id,))
@@ -53,35 +58,55 @@ def _attach(user_id: str, book_id: str, key: str, size: int) -> str | None:
             raise HTTPException(413, QUOTA)
         old = conn.execute("DELETE FROM book_files WHERE book_id = %s RETURNING path", (book_id,)).fetchone()
         conn.execute(
-            "INSERT INTO book_files (book_id, user_id, path, size, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (book_id, user_id, key, size, now_iso()),
+            "INSERT INTO book_files (book_id, user_id, path, size, format, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            (book_id, user_id, key, size, kind, now_iso()),
         )
-        conn.execute("UPDATE books SET page = NULL, pages = NULL WHERE id = %s", (book_id,))
+        conn.execute("UPDATE books SET page = NULL, pages = NULL, top_page = NULL WHERE id = %s", (book_id,))
     return old["path"] if old else None
 
 
-async def _receive(request: Request, temp) -> int:
+async def _receive(request: Request, temp, magic: bytes) -> int:
     size, head = 0, b""
     with open(temp, "xb") as out:
         async for chunk in request.stream():
-            if len(head) < len(PDF_MAGIC):
-                head += chunk[:len(PDF_MAGIC)]
-                if not head.startswith(PDF_MAGIC[:len(head)]):
-                    raise HTTPException(415, NOT_PDF)
+            if len(head) < len(magic):
+                head += chunk[:len(magic)]
+                if not head.startswith(magic[:len(head)]):
+                    raise HTTPException(415, NOT_A_BOOK)
             size += len(chunk)
             if size > storage.MAX_PDF_BYTES:
                 raise HTTPException(413, TOO_BIG)
             await run_in_threadpool(out.write, chunk)
-    if not head.startswith(PDF_MAGIC):
-        raise HTTPException(415, NOT_PDF)
+    if not size or not head.startswith(magic):
+        raise HTTPException(415, NOT_A_BOOK)
     return size
+
+
+def _check_content(path, kind: str) -> None:
+    """Looks at the structure only: nothing is unpacked or parsed on the server."""
+    if kind == "epub":
+        try:
+            with zipfile.ZipFile(path) as archive:
+                entries = archive.infolist()
+        except (zipfile.BadZipFile, ValueError, NotImplementedError, OSError, UnicodeDecodeError):
+            raise HTTPException(415, NOT_A_BOOK) from None
+        if len(entries) > MAX_ENTRIES or sum(e.file_size for e in entries) > MAX_UNPACKED:
+            raise HTTPException(413, "Книга слишком велика после распаковки")
+        if not any(e.filename == "META-INF/container.xml" for e in entries):
+            raise HTTPException(415, NOT_A_BOOK)
+    if kind == "fb2":
+        with open(path, "rb") as f:
+            head = f.read(8192).removeprefix(b"\xef\xbb\xbf").lstrip()
+        if not head.startswith((b"<?xml", b"<FictionBook")) or b"<FictionBook" not in head:
+            raise HTTPException(415, NOT_A_BOOK)
 
 
 @router.put("/books/{book_id}/file")
 async def put_file(book_id: PathId, request: Request, user_id: str = Depends(current_user_id)):
     await run_in_threadpool(owned_book, user_id, book_id)
-    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/pdf":
-        raise HTTPException(415, NOT_PDF)
+    kind = FORMATS.get(request.headers.get("content-type", "").split(";")[0].strip().lower())
+    if not kind:
+        raise HTTPException(415, NOT_A_BOOK)
     retry = uploads.retry_after(user_id)
     if retry:
         raise HTTPException(429, "Слишком много загрузок. Попробуйте позже", headers={"Retry-After": str(retry)})
@@ -90,14 +115,15 @@ async def put_file(book_id: PathId, request: Request, user_id: str = Depends(cur
     uploads.hit(user_id)
     uploading.add(user_id)
     temp = storage.temp_file(".part")
-    key = f"files/{user_id}/{uuid.uuid4()}.pdf"
+    key = f"files/{user_id}/{uuid.uuid4()}.{kind}"
     try:
         declared = request.headers.get("content-length", "0")
         await run_in_threadpool(_check_quota, user_id, book_id, int(declared) if declared.isdigit() else 0)
-        size = await _receive(request, temp)
+        size = await _receive(request, temp, MAGIC[kind])
+        await run_in_threadpool(_check_content, temp, kind)
         await run_in_threadpool(storage.adopt, temp, key)
         try:
-            old = await run_in_threadpool(_attach, user_id, book_id, key, size)
+            old = await run_in_threadpool(_attach, user_id, book_id, key, size, kind)
         except Exception:
             await run_in_threadpool(storage.delete, key)
             raise
@@ -125,7 +151,8 @@ def get_file(book_id: PathId, user_id: str = Depends(current_user_id)):
     path = storage.path_of(book["file"]["path"]) if book["file"] else None
     if path is None or not path.is_file():
         raise HTTPException(404, "Нет такого файла")
-    return FileResponse(path, media_type="application/pdf", filename="book.pdf", headers=FILE_HEADERS)
+    kind = book["file"]["format"]
+    return FileResponse(path, media_type=SERVED_AS[kind], filename=f"book.{kind}", headers=FILE_HEADERS)
 
 
 @router.delete("/books/{book_id}/file", status_code=204)
@@ -135,7 +162,7 @@ def delete_file(book_id: PathId, user_id: str = Depends(current_user_id)):
         old = conn.execute(
             "DELETE FROM book_files WHERE book_id = %s AND user_id = %s RETURNING path", (book_id, user_id)
         ).fetchone()
-        conn.execute("UPDATE books SET page = NULL, pages = NULL WHERE id = %s", (book_id,))
+        conn.execute("UPDATE books SET page = NULL, pages = NULL, top_page = NULL WHERE id = %s", (book_id,))
     if not old:
         raise HTTPException(404, "Нет такого файла")
     discard(old["path"])

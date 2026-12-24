@@ -60,6 +60,8 @@ async function openClub(id) {
   clubOpen = id;
   $('#clubMembers').innerHTML = '';
   renderClub();
+  renderClubReads();
+  loadReads();
   show($('#clubSheet'));
   try {
     const list = await api.clubMembers(id);

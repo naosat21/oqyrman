@@ -1,7 +1,7 @@
 import os
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from psycopg import IntegrityError
 from psycopg.rows import dict_row
@@ -148,6 +148,58 @@ CREATE TABLE IF NOT EXISTS user_rewards (
     PRIMARY KEY (user_id, item)
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS welcomed BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS top_page INTEGER;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS opened_at TEXT;
+ALTER TABLE books ADD COLUMN IF NOT EXISTS finished_at TEXT;
+ALTER TABLE book_files ADD COLUMN IF NOT EXISTS format TEXT NOT NULL DEFAULT 'pdf' CHECK (format IN ('pdf', 'epub', 'fb2'));
+
+CREATE TABLE IF NOT EXISTS reading_days (
+    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    day     DATE NOT NULL,
+    pages   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS club_reads (
+    id         TEXT PRIMARY KEY,
+    club_id    TEXT NOT NULL REFERENCES clubs (id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    author     TEXT NOT NULL DEFAULT '',
+    created_by TEXT REFERENCES users (id) ON DELETE SET NULL,
+    created_at TEXT COLLATE "C" NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_read_members (
+    read_id   TEXT NOT NULL REFERENCES club_reads (id) ON DELETE CASCADE,
+    user_id   TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    book_id   TEXT REFERENCES books (id) ON DELETE SET NULL,
+    percent   DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (percent BETWEEN 0 AND 100),
+    joined_at TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (read_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS club_read_posts (
+    id         TEXT PRIMARY KEY,
+    read_id    TEXT NOT NULL REFERENCES club_reads (id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    percent    DOUBLE PRECISION NOT NULL CHECK (percent BETWEEN 0 AND 100),
+    text       TEXT NOT NULL,
+    created_at TEXT COLLATE "C" NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS homes (
+    user_id    TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+    code       TEXT UNIQUE,
+    wall       TEXT NOT NULL DEFAULT 'sage',
+    floor      TEXT NOT NULL DEFAULT 'oak',
+    items      JSONB NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS club_reads_club ON club_reads (club_id, created_at);
+CREATE INDEX IF NOT EXISTS club_read_members_user ON club_read_members (user_id);
+CREATE INDEX IF NOT EXISTS club_read_posts_read ON club_read_posts (read_id, created_at);
+CREATE INDEX IF NOT EXISTS club_read_posts_user ON club_read_posts (user_id);
 CREATE INDEX IF NOT EXISTS book_files_user ON book_files (user_id);
 CREATE INDEX IF NOT EXISTS club_members_user ON club_members (user_id, joined_at);
 CREATE INDEX IF NOT EXISTS clubs_owner ON clubs (owner_id);
@@ -174,11 +226,12 @@ MAX_CLUBS_OWNED = 10
 MAX_MEMBERSHIPS = 30
 MAX_CLUB_MEMBERS = 200
 MAX_PUSH_DEVICES = 10
+MAX_PAGE_LEAP = 40
 BOOK_FIELDS = ("title", "author", "scale", "facing", "status", "page", "pages")
 BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "facing", "created_at")
 IMAGE_COLS = ("id", "book_id", "user_id", "kind", "image_path", "width", "height", "created_at")
 NOTE_COLS = ("id", "book_id", "user_id", "kind", "text", "page", "created_at", "updated_at")
-USER_COLS = ("id", "email", "name", "picture", "password_hash", "google_sub", "created_at")
+USER_COLS = ("id", "email", "name", "picture", "password_hash", "google_sub", "welcomed", "created_at")
 READING_COLS = ("id", "user_id", "book_id", "book_title", "book_author", "minutes", "tz_offset", "started_at", "ends_at", "status", "club_id", "seat")
 
 _pool: ConnectionPool | None = None
@@ -228,14 +281,14 @@ def _insert(conn, table: str, cols: tuple, row: dict) -> None:
 def create_user(user: dict) -> bool:
     try:
         with connect() as conn:
-            _insert(conn, "users", USER_COLS, {"picture": "", "password_hash": None, "google_sub": None, **user})
+            _insert(conn, "users", USER_COLS, {"picture": "", "password_hash": None, "google_sub": None, "welcomed": False, **user})
         return True
     except IntegrityError:
         return False
 
 
 def update_user(user_id: str, fields: dict) -> None:
-    fields = {k: v for k, v in fields.items() if k in ("name", "character", "daily_goal", "reminder_minute", "notify_clubs", "tz_offset", "shelf_style")}
+    fields = {k: v for k, v in fields.items() if k in ("name", "character", "daily_goal", "reminder_minute", "notify_clubs", "tz_offset", "shelf_style", "welcomed")}
     if not fields:
         return
     with connect() as conn:
@@ -427,10 +480,35 @@ def update_book(user_id: str, book_id: str, fields: dict) -> None:
     if not fields:
         return
     with connect() as conn:
+        old = conn.execute(
+            "SELECT b.status, b.top_page, u.tz_offset FROM books b JOIN users u ON u.id = b.user_id "
+            "WHERE b.user_id = %s AND b.id = %s FOR UPDATE OF b",
+            (user_id, book_id),
+        ).fetchone()
+        if not old:
+            return
+        if "status" in fields and (fields["status"] == "read") != (old["status"] == "read"):
+            fields["finished_at"] = _now() if fields["status"] == "read" else None
+        if fields.get("page"):
+            fields["opened_at"] = _now()
+            fields["top_page"] = max(fields["page"], old["top_page"] or 0)
+            _count_pages(conn, user_id, fields["top_page"] - (old["top_page"] or 0), old["tz_offset"])
         conn.execute(
             f"UPDATE books SET {', '.join(f'{k} = %s' for k in fields)} WHERE user_id = %s AND id = %s",
             [*fields.values(), user_id, book_id],
         )
+
+
+def _count_pages(conn, user_id: str, pages: int, tz_offset: int) -> None:
+    """Only new pages count, and a jump through the book is not reading."""
+    if not 0 < pages <= MAX_PAGE_LEAP:
+        return
+    day = (datetime.now(timezone.utc) - timedelta(minutes=tz_offset)).date()
+    conn.execute(
+        "INSERT INTO reading_days (user_id, day, pages) VALUES (%s, %s, %s) "
+        "ON CONFLICT (user_id, day) DO UPDATE SET pages = reading_days.pages + EXCLUDED.pages",
+        (user_id, day, pages),
+    )
 
 
 def move_book(user_id: str, book_id: str, shelf_id: str) -> bool:
@@ -696,6 +774,13 @@ def reading_totals(user_id: str) -> dict:
             "SELECT COUNT(*) AS sessions, COALESCE(SUM(minutes), 0) AS minutes FROM reading_sessions "
             "WHERE user_id = %s AND status = 'completed'",
             (user_id,),
+        ).fetchone()
+
+
+def home_by_code(code: str) -> dict | None:
+    with connect() as conn:
+        return conn.execute(
+            "SELECT h.*, u.name, u.character FROM homes h JOIN users u ON u.id = h.user_id WHERE h.code = %s", (code,)
         ).fetchone()
 
 

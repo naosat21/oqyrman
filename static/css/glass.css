@@ -625,3 +625,11 @@ button.cell:active { background: var(--g-fill-2); transform: none; }
 .sit-here:active { transform: translateX(-50%) scale(.95); }
 .room.is-full .sit-here { bottom: calc(80px + env(safe-area-inset-bottom)); }
 @keyframes sit-in { from { opacity: 0; transform: translate(-50%, 10px) scale(.9); } }
+
+/* Phones: blurring dozens of cards on every frame is what makes scrolling stutter. Bars and sheets keep it. */
+@media (pointer: coarse) {
+  .icon-btn:not(.glass), .lang-btn, .shelf-more, .chip, .group, .hall-panel, .arrange-bar, .lang-pill, .conn, .quotes, .hall-today, .hero-card {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .overlay { -webkit-backdrop-filter: none; backdrop-filter: none; background: color-mix(in srgb, var(--overlay) 88%, transparent); }
+}

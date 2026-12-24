@@ -15,7 +15,7 @@ function renderHall() {
 }
 
 function renderHallStatus() {
-  $('#hallConn').hidden = hall.ready;
+  $('#hallConn').hidden = $('#homeConn').hidden = hall.ready;
   if (view === 'hall') renderHallPanel();
 }
 
@@ -33,12 +33,14 @@ function renderSpaceTabs() {
   const chip = (id, label, extra = '') => `<button class="chip${(id || null) === hall.club ? ' on' : ''}" data-space="${id}">${extra}<span>${esc(label)}</span></button>`;
   const current = clubs.find((c) => c.id === hall.club);
   nav.innerHTML = chip('', t('Общий зал'), icon('hall'))
+    + `<button class="chip" data-home>${icon('home')}<span>${esc(t('Моя комната'))}</span></button>`
     + clubs.map((c) => chip(c.id, c.name, icon('users'))).join('');
   $('#clubManage').hidden = !current;
   if (current) $('#clubManage').setAttribute('aria-label', t('Клуб «{name}»', { name: current.name }));
 }
 
 $('#spaceTabs').onclick = async (e) => {
+  if (e.target.closest('[data-home]')) { haptic(); return openHome(); }
   const b = e.target.closest('[data-space]');
   if (!b) return;
   haptic();

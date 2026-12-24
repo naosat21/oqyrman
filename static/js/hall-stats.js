@@ -14,13 +14,10 @@ function loadHallStats() {
 
 const WEEKDAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 
-function renderToday() {
-  const st = hallStatsData, el = $('#hallToday');
-  if (!st) return;
-  el.hidden = false;
+function goalHTML(st) {
   const p = Math.min(1, st.today / st.goal);
   const top = Math.max(st.goal, ...st.week.map((d) => d.minutes));
-  el.innerHTML = `
+  return `
     <div class="today-head">
       <div class="goal-ring${p >= 1 ? ' done' : ''}" role="img" aria-label="${esc(t('{a} из {b} мин', { a: st.today, b: st.goal }))}">
         <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="track" cx="22" cy="22" r="18"/>${p > 0 ? `<circle class="fill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${(p * 100).toFixed(1)} 100"/>` : ''}</svg>
@@ -30,7 +27,7 @@ function renderToday() {
         <b>${esc(t(p >= 1 ? 'Цель на сегодня выполнена' : 'Сегодня'))}</b>
         <span>${esc(t('{a} из {b} мин', { a: st.today, b: st.goal }))}</span>
       </div>
-      <button id="goalBtn" type="button" class="chip">${icon('flame')}${esc(t('Цель'))}</button>
+      <button type="button" class="chip" data-goal-pick>${icon('flame')}${esc(t('Цель'))}</button>
     </div>
     <div class="week">${st.week.map((d, i) => `
       <div class="day${i === st.week.length - 1 ? ' now' : ''}${d.minutes >= st.goal ? ' hit' : ''}" title="${esc(t('{n} мин', { n: d.minutes }))}">
@@ -40,10 +37,19 @@ function renderToday() {
     <div class="today-foot">
       <span>${icon('flame')}${esc(t('Серия: {n} {days}', { n: st.streak, days: plural(st.streak, 'день', 'дня', 'дней') }))}</span>
       <span>${icon('clock')}${esc(t('Всего: {n} мин', { n: st.minutes }))}</span>
-    </div>
-    <button id="rewardsBtn" type="button" class="rewards-row">${icon('medal')}<span><b>${esc(t('Награды и моя полка'))}</b><small>${esc(t('Получено {a} из {b}', { a: rewards.items.filter((it) => it.earned).length, b: rewards.items.length || 8 }))}</small></span>${icon('chev')}</button>`;
-  for (const bar of $$('.week i', el)) bar.style.height = bar.dataset.h + '%';
-  $('#goalBtn').onclick = pickGoal;
+    </div>`;
+}
+
+function renderToday() {
+  const st = hallStatsData, el = $('#hallToday');
+  $('#todayGoal').hidden = !st;
+  renderFacts();
+  if (!st) return;
+  el.hidden = false;
+  $('#todayGoal').innerHTML = goalHTML(st);
+  el.innerHTML = goalHTML(st) + `<button id="rewardsBtn" type="button" class="rewards-row">${icon('medal')}<span><b>${esc(t('Награды и моя полка'))}</b><small>${esc(t('Получено {a} из {b}', { a: rewards.items.filter((it) => it.earned).length, b: rewards.items.length || 8 }))}</small></span>${icon('chev')}</button>`;
+  for (const bar of $$('#todayGoal .week i, #hallToday .week i')) bar.style.height = bar.dataset.h + '%';
+  for (const b of $$('[data-goal-pick]')) b.onclick = pickGoal;
   $('#rewardsBtn').onclick = () => { haptic(); openRewards(); };
 }
 

@@ -23,6 +23,10 @@ DailyGoal = Literal[10, 15, 20, 30, 45, 60]
 Reaction = Literal["clap", "fire", "book", "heart"]
 Lang = Literal["ru", "kk"]
 Sticker = Literal["hello", "reading", "great", "quiet", "thanks", "tea", "wow", "bye", "done"]
+HomeWall = Literal["sage", "cream", "sky", "rose", "graphite"]
+HomeFloor = Literal["oak", "walnut", "ash", "carpet", "tile"]
+HomeItem = Literal["rug", "desk", "chair", "lamp", "shelf", "plant", "bed", "armchair", "bookcase", "globe", "picture", "telescope",
+                   "piano", "fireplace", "candles", "cat", "garland", "aquarium", "dombra", "table", "clock", "tent"]
 RewardItem = Literal["takiya", "medal", "lantern", "crown", "pin", "cap", "backpack", "wings"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
@@ -222,12 +226,40 @@ class ProfilePatch(Strict):
     notify_clubs: bool | None = None
     tz_offset: TzOffset | None = None
     shelf_style: ShelfStyle | None = None
+    welcomed: bool | None = None
 
 class ClubIn(Strict):
     name: ClubName
 
 class ClubJoin(Strict):
     code: InviteCode
+
+PostText = Annotated[str, Field(max_length=4000), AfterValidator(multi_line), AfterValidator(non_empty), StringConstraints(max_length=1500)]
+BookTitle = Annotated[str, Field(max_length=400), AfterValidator(single_line), AfterValidator(non_empty), StringConstraints(max_length=200)]
+Percent = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+
+class ReadIn(Strict):
+    title: BookTitle
+    author: Line200 = ""
+    book_id: Id | None = None
+
+class ReadMine(Strict):
+    book_id: Id | None = None
+    percent: Percent | None = None
+
+class PostIn(Strict):
+    text: PostText
+
+class PlacedItem(Strict):
+    item: HomeItem
+    x: Annotated[float, Field(ge=-4, le=4, allow_inf_nan=False)]
+    z: Annotated[float, Field(ge=-3.2, le=3.2, allow_inf_nan=False)]
+    turn: Annotated[int, Field(ge=0, le=3)] = 0
+
+class HomeIn(Strict):
+    wall: HomeWall
+    floor: HomeFloor
+    items: list[PlacedItem] = Field(max_length=40)
 
 class GearIn(Strict):
     items: list[RewardItem] = Field(max_length=8)
@@ -249,6 +281,7 @@ class ViewMessage(Strict):
     type: Literal["view"]
     room: Annotated[int, Field(ge=0, le=1000, strict=True)]
     club: Id | None = None
+    home: Annotated[str, StringConstraints(pattern=r"^(me|[A-Za-z0-9_\-]{16})$")] | None = None
 
 HALL_SEATS = 48
 SeatIndex = Annotated[int, Field(ge=0, lt=HALL_SEATS, strict=True)]

@@ -18,7 +18,7 @@ const IDLE_PING = 5 * 60000;
 let books = [];
 let shelves = [];
 let arranging = false;
-let view = 'shelf';
+let view = 'today';
 
 class ApiError extends Error {
   constructor(message, status = 0, extra = {}) {

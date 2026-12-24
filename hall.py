@@ -33,6 +33,7 @@ PAUSE_LIMIT = 600.0
 WEEK_DAYS = 7
 UNTITLED = "Книга без названия"
 ANONYMOUS = "Читатель"
+HOME = "home:"
 
 CLOSE_NORMAL = 1000
 CLOSE_POLICY = 1008
@@ -481,6 +482,8 @@ class Hall:
     async def handle(self, client: Client, message: ViewMessage | SitMessage | MoveMessage | LeaveMessage | AckMessage | ReactMessage | WalkMessage | StopMessage | StickerMessage) -> None:
         async with self.lock:
             match message:
+                case ViewMessage(home=str() as home):
+                    self._visit(client, home)
                 case ViewMessage(room=room, club=club):
                     space = club or ""
                     if space and not db.club_role(space, client.user_id):
@@ -510,8 +513,34 @@ class Hall:
                     if stroller and stroller.owner is client:
                         self._unstroll(stroller)
 
+    def _visit(self, client: Client, home: str) -> None:
+        owner = client.user_id
+        if home != "me":
+            found = db.home_by_code(home)
+            if not found:
+                return self._push(client, encode({"type": "home_closed"}))
+            owner = found["user_id"]
+        self._view(client, HOME + owner, 0)
+
+    async def home_changed(self, owner_id: str, closed: bool = False) -> None:
+        """Guests load the new furniture; when the invitation is withdrawn they are shown out."""
+        async with self.lock:
+            space = HOME + owner_id
+            for client in tuple(self.viewers.get((space, 0), ())):
+                if closed and client.user_id != owner_id:
+                    self._push(client, encode({"type": "home_closed"}))
+                    self._view(client, "", 0)
+                else:
+                    self._push(client, encode({"type": "home_changed"}))
+
+    async def notify(self, user_ids: list[str], payload: dict) -> None:
+        async with self.lock:
+            for user_id in user_ids:
+                self._to_user(user_id, payload)
+
     def _walk(self, client: Client, x: float, z: float, yaw: float) -> None:
-        reader = self.by_user.get(client.user_id)
+        # In a private room people only stroll: a reading session belongs to the hall.
+        reader = None if client.space.startswith(HOME) else self.by_user.get(client.user_id)
         if reader and (reader.space, reader.room) != (client.space, client.room):
             return
         stroller = self.strollers.get(client.user_id)
@@ -624,6 +653,8 @@ class Hall:
             return self._error(client, "Вы уже читаете")
         if seat is not None and not self._seat_free(client, seat):
             return self._error(client, "Это место уже занято")
+        if client.space.startswith(HOME):
+            return self._error(client, "Читать можно в зале")
         if client.space and not db.club_role(client.space, client.user_id):
             self._view(client, "", 0)
             return self._error(client, "Нет доступа к клубу")
@@ -707,6 +738,7 @@ class Hall:
                 self._unstroll(stroller)
             for client in tuple(self.user_clients.get(user_id, ())):
                 await client.close(CLOSE_UNAUTHORIZED)
+        await self.home_changed(user_id, closed=True)
 
 hall = Hall()
 

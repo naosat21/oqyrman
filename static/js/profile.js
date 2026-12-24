@@ -183,11 +183,14 @@ async function leaveApp(dropOutbox) {
   if (pdfJob.busy) $('#pdfJobStop').click();
   await closePdfReader();
   hallDisconnect();
+  me = null;
   books = [];
   clubs = [];
   cancelSearch();
-  showView('shelf');
+  showView('today');
   allNotes = [];
+  cr.list = [];
+  hallStatsData = null;
   notesLoaded = false;
   Object.assign(qt, { q: '', book: '' });
   $('#quoteSearch').value = '';

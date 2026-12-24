@@ -17,11 +17,13 @@ async function enterApp() {
   loadRewards();
   syncPush();
   scheduleFlush(500);
+  showView('today');
   routeHash();
+  if (me?.welcomed === false) openWelcome();
 }
 
 function takeRoute() {
-  const m = location.hash.match(/^#(hall|club|join)(?:=([^&]*))?$/);
+  const m = location.hash.match(/^#(hall|club|join|home|read)(?:=([^&]*))?$/);
   if (!m) return null;
   history.replaceState(null, '', location.pathname + location.search);
   return { kind: m[1], value: m[2] || '' };
@@ -38,6 +40,8 @@ function routeHash(route = takeRoute()) {
     return;
   }
   if (route.kind === 'join') return INVITE_RE.test(route.value) ? joinFlow(route.value) : toast(t('Ссылка-приглашение недействительна'), { ok: false });
+  if (route.kind === 'home') return INVITE_RE.test(route.value) || !route.value ? openHome(route.value || null) : toast(t('Комната закрыта или ссылка устарела'), { ok: false });
+  if (route.kind === 'read') return CLUB_RE.test(route.value) ? openCoread(route.value) : undefined;
   showView('hall');
   if (route.kind === 'club' && CLUB_RE.test(route.value)) {
     if (clubs.some((c) => c.id === route.value)) enterSpace(route.value);

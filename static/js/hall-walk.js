@@ -18,7 +18,7 @@ function renderWalkUI() {
   if (!walking) setRun(false);
   renderSitHere();
   syncSeatMarks();
-  $('.h3-hint').textContent = t(walking
+  $('#hallView .h3-hint').textContent = t(walking
     ? (touchUI ? 'Палец слева — идти, справа — осмотреться · нажмите на место, чтобы сесть' : 'WASD — идти, Shift — бегом, E — сесть · нажмите на место в зале')
     : 'Потяните, чтобы осмотреться · нажмите на читателя');
 }
@@ -43,7 +43,7 @@ function setWalking(on, notify = true) {
 }
 
 function queueWalk(p) {
-  if (!walking) return;
+  if (!walking && !hm.on) return;
   walkPos = p;
   if (walkTimer) return;
   const wait = WALK_EVERY - (Date.now() - walkSentAt);
@@ -53,7 +53,7 @@ function queueWalk(p) {
 
 function flushWalk(force = false) {
   walkTimer = 0;
-  if (!walking || !walkPos || hall.ws?.readyState !== WebSocket.OPEN) return;
+  if ((!walking && !atHome()) || !walkPos || hall.ws?.readyState !== WebSocket.OPEN) return;
   const r = (v, k) => Math.round(v * k) / k;
   const x = clamp(r(walkPos.x, 100), -14.6, 28.6), z = clamp(r(walkPos.z, 100), -6.4, 18.4);
   const yaw = r(Math.atan2(Math.sin(walkPos.yaw), Math.cos(walkPos.yaw)), 1000);

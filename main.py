@@ -14,8 +14,11 @@ import clubs
 import db
 import files
 import hall
+import home
 import library
 import push
+import reads
+import recap
 import rewards
 from errors import validation_error
 from security import BodyLimit, RangeGuard, security_headers
@@ -47,7 +50,7 @@ app.add_exception_handler(RequestValidationError, validation_error)
 app.middleware("http")(security_headers)
 app.add_middleware(BodyLimit)
 app.add_middleware(RangeGuard)
-for module in (auth, hall, clubs, push, library, files, rewards, account):
+for module in (auth, hall, clubs, push, library, files, rewards, reads, home, recap, account):
     app.include_router(module.router)
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

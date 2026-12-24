@@ -8,7 +8,7 @@ TEMP_DIR = DATA_DIR / "tmp"
 URL_PREFIX = "/uploads/"
 MB = 1024 * 1024
 MAX_UPLOAD_BYTES = 10 * MB
-MAX_PDF_BYTES = int(os.environ.get("MAX_PDF_MB", "100")) * MB
+MAX_PDF_BYTES = int(os.environ.get("MAX_PDF_MB", "5")) * MB
 PDF_QUOTA_BYTES = int(os.environ.get("PDF_QUOTA_MB", "1024")) * MB
 DISK_RESERVE_BYTES = 512 * MB
 

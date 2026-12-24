@@ -3,23 +3,24 @@
 function showView(name) {
   if (arranging) setArranging(false);
   view = name;
-  $('#shelfView').hidden = name !== 'shelf';
-  $('#hallView').hidden = name !== 'hall';
-  $('#notesView').hidden = name !== 'notes';
-  $('#profileView').hidden = name !== 'profile';
+  for (const [key, id] of Object.entries(VIEW_IDS)) $('#' + id).hidden = key !== name;
+  if (name !== 'home') leaveHome();
   if (name === 'notes') { renderAllNotes(); loadAllNotes(); }
   if (name === 'profile') { renderProfile(); renderPushRows(); }
+  if (name === 'today') openToday();
   setTab(name);
   requestAnimationFrame(syncNavbar);
   if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); closeStickers(); closeSoundTray(); setWalking(false); }
   if (name === 'shelf') requestAnimationFrame(fillBookcase);
   hall3d?.setActive(name === 'hall');
+  if (name === 'home') enterHome();
   syncSound();
   scrollTo({ top: 0 });
 }
 
 function setTab(name) {
-  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+  const tab = name === 'home' ? 'hall' : name;
+  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   placeLens();
 }
 
@@ -34,7 +35,7 @@ function placeLens() {
 const lensObserver = new ResizeObserver(placeLens);
 $$('.tabbar .tab').forEach((el) => lensObserver.observe(el));
 
-const VIEW_IDS = { shelf: 'shelfView', hall: 'hallView', notes: 'notesView', profile: 'profileView' };
+const VIEW_IDS = { today: 'todayView', home: 'homeView', shelf: 'shelfView', hall: 'hallView', notes: 'notesView', profile: 'profileView' };
 const navbar = $('#navbar');
 let navFrame = 0;
 function syncNavbar() {
@@ -50,7 +51,7 @@ $$('.tab').forEach((t) => {
   t.onclick = () => {
     const tab = t.dataset.tab;
     closeOverlays();
-    if (tab === 'shelf' || tab === 'hall' || tab === 'notes' || tab === 'profile') showView(tab);
+    if (tab in VIEW_IDS) showView(tab);
   };
 });
 $('#addBtn').onclick = () => addBook();
@@ -61,7 +62,7 @@ function closeOverlays() {
 }
 
 document.addEventListener('click', (e) => {
-  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet', 'clubSheet', 'rewardSheet', 'quoteSheet', 'deleteSheet'].includes(e.target.id);
+  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet', 'clubSheet', 'rewardSheet', 'quoteSheet', 'deleteSheet', 'coreadSheet', 'cardSheet', 'recapSheet', 'welcomeSheet'].includes(e.target.id);
   if (e.target.closest('[data-close]') || backdrop) closeOverlays();
 });
 document.addEventListener('keydown', (e) => {
@@ -76,6 +77,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('#stickerTray').hidden) return closeStickers();
   if (!$('#soundTray').hidden) return closeSoundTray();
   if (readerOpen) return closeReader();
+  if (hm.editing) return $('#homeEdit').click();
   if (hallFull()) return setHallFull(false);
   if (!$('#finishDlg').hidden) return $('#finishKeep').click();
   if (!$('#editor').hidden) return backToCamera();
