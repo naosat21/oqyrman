@@ -88,6 +88,7 @@ class Reader:
     strolling: bool = False
     paused_at: float | None = None
     supporters: set[str] = field(default_factory=set)
+    gear: list[str] = field(default_factory=list)
 
     @property
     def cheers(self) -> int:
@@ -113,6 +114,7 @@ class Reader:
             "seat": self.seat,
             "online": online,
             "cheers": self.cheers,
+            "gear": self.gear,
             "strolling": self.strolling,
             "paused_at": ms(self.paused_at) if self.paused_at is not None else None,
         }
@@ -134,6 +136,7 @@ class Stroller:
     reader: str | None = None
     owner: "Client | None" = None
     sent: float = 0.0
+    gear: list[str] = field(default_factory=list)
 
     def public(self) -> dict:
         return {
@@ -144,6 +147,7 @@ class Stroller:
             "x": round(self.x, 2),
             "z": round(self.z, 2),
             "yaw": round(self.yaw, 3),
+            "gear": self.gear,
         }
 
 class Client:
@@ -255,6 +259,7 @@ class Hall:
                 ends_at=ends_at,
                 tz_offset=row["tz_offset"],
                 space=row["club_id"] or "",
+                gear=row["user_gear"],
             )
             self._seat(reader, seat=row["seat"])
         self.timer = asyncio.create_task(self._run_timer())
@@ -517,7 +522,7 @@ class Hall:
             user = db.get_user(client.user_id)
             if not user:
                 return
-            stroller = Stroller(str(uuid.uuid4()), client.user_id, user["name"] or ANONYMOUS, user["character"], client.space, client.room, x, z, yaw)
+            stroller = Stroller(str(uuid.uuid4()), client.user_id, user["name"] or ANONYMOUS, user["character"], client.space, client.room, x, z, yaw, gear=user["gear"])
             self.strollers[client.user_id] = stroller
             stroller.owner = client
             if reader:
@@ -640,6 +645,7 @@ class Hall:
             ends_at=now + minutes * 60,
             tz_offset=client.tz_offset,
             space=client.space,
+            gear=user["gear"],
         )
         reader.room, reader.seat = self._place(reader, client.room, seat)
         if not db.start_reading({
@@ -681,6 +687,26 @@ class Hall:
                         self._push(client, encode({"type": "club_gone", "club": club_id}))
                         self._view(client, "", 0)
             self._gc(club_id)
+
+    async def regear(self, user_id: str, gear: list[str]) -> None:
+        async with self.lock:
+            for actor in (self.by_user.get(user_id), self.strollers.get(user_id)):
+                if actor:
+                    actor.gear = gear
+                    actor_id = actor.session_id if isinstance(actor, Reader) else actor.id
+                    self._to_room(actor.space, actor.room, {"type": "gear", "id": actor_id, "gear": gear})
+
+    async def evict(self, user_id: str) -> None:
+        """The account is already gone from the database: free the seat and drop the sockets."""
+        async with self.lock:
+            reader = self.by_user.get(user_id)
+            if reader:
+                self._release(reader, "left")
+            stroller = self.strollers.get(user_id)
+            if stroller:
+                self._unstroll(stroller)
+            for client in tuple(self.user_clients.get(user_id, ())):
+                await client.close(CLOSE_UNAUTHORIZED)
 
 hall = Hall()
 

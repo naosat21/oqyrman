@@ -23,6 +23,7 @@ DailyGoal = Literal[10, 15, 20, 30, 45, 60]
 Reaction = Literal["clap", "fire", "book", "heart"]
 Lang = Literal["ru", "kk"]
 Sticker = Literal["hello", "reading", "great", "quiet", "thanks", "tea", "wow", "bye", "done"]
+RewardItem = Literal["takiya", "medal", "lantern", "crown", "pin", "cap", "backpack", "wings"]
 CHARACTERS: tuple[str, ...] = Character.__args__
 DURATIONS = (15, 30, 60)
 PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
@@ -149,6 +150,8 @@ class BookPatch(Strict):
     facing: Facing | None = None
     status: ReadStatus | None = None
     shelf_id: Id | None = None
+    page: Page | None = None
+    pages: Page | None = None
 
 class ShelfIn(Strict):
     name: ShelfName
@@ -196,6 +199,10 @@ class PasswordChange(Strict):
             raise ValueError("Новый пароль должен отличаться от текущего")
         return self
 
+class AccountDelete(Strict):
+    password: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    email: Email | None = None
+
 class PasswordResetRequest(Strict):
     email: Email
     lang: Lang = "ru"
@@ -221,6 +228,9 @@ class ClubIn(Strict):
 
 class ClubJoin(Strict):
     code: InviteCode
+
+class GearIn(Strict):
+    items: list[RewardItem] = Field(max_length=8)
 
 class PushKeys(Strict):
     p256dh: Annotated[str, Field(max_length=100), AfterValidator(p256dh_key)]

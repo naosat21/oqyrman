@@ -16,12 +16,13 @@ from pywebpush import WebPushException, webpush
 
 import auth
 import db
+import storage
 import mailer
 from schemas import PushSubscribe, PushUnsubscribe
 
 log = logging.getLogger("push")
 
-KEY_FILE = Path(os.environ.get("VAPID_KEY_FILE") or Path(__file__).parent / "data" / "vapid.pem")
+KEY_FILE = Path(os.environ.get("VAPID_KEY_FILE") or storage.DATA_DIR / "vapid.pem")
 WORKERS = 4
 QUEUE_SIZE = 2000
 TIMEOUT = 10

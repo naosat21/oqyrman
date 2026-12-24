@@ -129,6 +129,26 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS shelf_style TEXT NOT NULL DEFAULT 'cl
 ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS club_id TEXT REFERENCES clubs (id) ON DELETE SET NULL;
 ALTER TABLE reading_sessions ADD COLUMN IF NOT EXISTS seat INTEGER CHECK (seat >= 0);
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS gear TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE books ADD COLUMN IF NOT EXISTS page INTEGER CHECK (page >= 1);
+ALTER TABLE books ADD COLUMN IF NOT EXISTS pages INTEGER CHECK (pages >= 1);
+
+CREATE TABLE IF NOT EXISTS book_files (
+    book_id    TEXT PRIMARY KEY REFERENCES books (id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    path       TEXT NOT NULL UNIQUE,
+    size       BIGINT NOT NULL CHECK (size > 0),
+    created_at TEXT COLLATE "C" NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_rewards (
+    user_id   TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    item      TEXT NOT NULL,
+    earned_at TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (user_id, item)
+);
+
+CREATE INDEX IF NOT EXISTS book_files_user ON book_files (user_id);
 CREATE INDEX IF NOT EXISTS club_members_user ON club_members (user_id, joined_at);
 CREATE INDEX IF NOT EXISTS clubs_owner ON clubs (owner_id);
 CREATE INDEX IF NOT EXISTS push_user ON push_subscriptions (user_id, created_at);
@@ -154,7 +174,7 @@ MAX_CLUBS_OWNED = 10
 MAX_MEMBERSHIPS = 30
 MAX_CLUB_MEMBERS = 200
 MAX_PUSH_DEVICES = 10
-BOOK_FIELDS = ("title", "author", "scale", "facing", "status")
+BOOK_FIELDS = ("title", "author", "scale", "facing", "status", "page", "pages")
 BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "facing", "created_at")
 IMAGE_COLS = ("id", "book_id", "user_id", "kind", "image_path", "width", "height", "created_at")
 NOTE_COLS = ("id", "book_id", "user_id", "kind", "text", "page", "created_at", "updated_at")
@@ -345,11 +365,13 @@ def purge_sessions(now: str, idle_cutoff: str) -> None:
 
 
 def _with_images(conn, books: list[dict]) -> list[dict]:
-    by_id = {b["id"]: {**b, "images": {}, "notes_count": 0} for b in books}
+    by_id = {b["id"]: {**b, "images": {}, "file": None, "notes_count": 0} for b in books}
     if by_id:
         ids = list(by_id)
         for r in conn.execute("SELECT * FROM book_images WHERE book_id = ANY(%s)", (ids,)):
             by_id[r["book_id"]]["images"][r["kind"]] = r
+        for r in conn.execute("SELECT * FROM book_files WHERE book_id = ANY(%s)", (ids,)):
+            by_id[r["book_id"]]["file"] = r
         for r in conn.execute(
             "SELECT book_id, COUNT(*) AS n FROM book_notes WHERE book_id = ANY(%s) GROUP BY book_id", (ids,)
         ):
@@ -628,7 +650,7 @@ def set_reading_seat(session_id: str, seat: int) -> None:
 def active_readings() -> list[dict]:
     with connect() as conn:
         return conn.execute("""
-            SELECT r.*, u.name AS user_name, u.character AS user_character
+            SELECT r.*, u.name AS user_name, u.character AS user_character, u.gear AS user_gear
             FROM reading_sessions r JOIN users u ON u.id = r.user_id
             WHERE r.status = 'active' ORDER BY r.started_at
         """).fetchall()
@@ -648,7 +670,7 @@ def mark_seen(user_id: str, session_id: str) -> None:
         conn.execute("UPDATE reading_sessions SET seen = TRUE WHERE user_id = %s AND id = %s", (user_id, session_id))
 
 
-def completed_times(user_id: str, limit: int = 400) -> list[str]:
+def completed_times(user_id: str, limit: int | None = 400) -> list[str]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT finished_at FROM reading_sessions WHERE user_id = %s AND status = 'completed' "

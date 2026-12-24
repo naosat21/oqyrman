@@ -18,6 +18,8 @@
   <link rel="preload" href="/fonts/inter-cyrillic-ext.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/literata-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/css/glass.css">
+  <link rel="stylesheet" href="/css/features.css">
 </head>
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -74,6 +76,19 @@
       <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.2"/><path d="M11 12l8.5-8.5M16.5 6.5l2.5 2.5M14.5 8.5l2 2"/></symbol>
       <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="10" rx="1.8"/><path d="M1.5 18.5h16"/><rect x="17.5" y="9" width="5" height="11" rx="1.4"/></symbol>
       <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM18 5v14"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11l4.5 4.5L16.5 11M5 20h14"/></symbol>
+      <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+      <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 14a4 4 0 0 1 0-8 5.5 5.5 0 0 1 10.500 1.200A3.500 3.500 0 0 1 17 14M8 17l-1 3M12.500 17l-1 3M17 17l-1 3"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></symbol>
+      <symbol id="i-takiya" viewBox="0 0 24 24"><path d="M5 14c0-5 3-7 7-7s7 2 7 7M4 14h16v3H4zM9 10.500l1.500 1.500 1.500-1.500 1.500 1.500 1.500-1.500"/></symbol>
+      <symbol id="i-cap" viewBox="0 0 24 24"><path d="M2.500 9.500 12 5l9.500 4.500L12 14zM6.500 11.500V16c3 2.400 8 2.400 11 0v-4.500M21.500 9.500V15"/></symbol>
+      <symbol id="i-medal" viewBox="0 0 24 24"><circle cx="12" cy="15.500" r="5"/><path d="M9.500 11 6 3h4l2 5 2-5h4l-3.500 8"/></symbol>
+      <symbol id="i-backpack" viewBox="0 0 24 24"><path d="M6 20V11a6 6 0 0 1 12 0v9zM9.500 5.500V3h5v2.500M9 20v-5h6v5M9 11h6"/></symbol>
+      <symbol id="i-lantern" viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0M7.500 6h9M7.500 9h9l1 9h-11zM8 21h8M12 12v3"/></symbol>
+      <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 8l4 4 4-7 4 7 4-4-2 11H6z"/></symbol>
+      <symbol id="i-wings" viewBox="0 0 24 24"><path d="M12 9C10 5 6 4 2.500 5c0 6 3 9.500 9.500 10.500C18.500 14.500 21.500 11 21.500 5 18 4 14 5 12 9zM12 9v10"/></symbol>
     </defs>
   </svg>
 
@@ -221,10 +236,12 @@
             <button id="hallRun" type="button" class="dock-btn" aria-pressed="false" hidden><svg class="ic"><use href="#i-bolt"/></svg><span>Бегом</span></button>
             <button id="hallReset" type="button" class="dock-btn"><svg class="ic"><use href="#i-hall"/></svg><span>Весь зал</span></button>
             <button id="hallSticker" type="button" class="dock-btn" aria-expanded="false" aria-controls="stickerTray"><svg class="ic"><use href="#i-sticker"/></svg><span>Стикеры</span></button>
+            <button id="hallSound" type="button" class="dock-btn" aria-expanded="false" aria-controls="soundTray"><svg class="ic"><use href="#i-sound"/></svg><span>Звуки</span></button>
             <button id="hallSeason" type="button" class="dock-btn"><svg class="ic"><use href="#i-season"/></svg><span>Сезон</span></button>
             <button id="hallFull" type="button" class="dock-btn"><svg class="ic"><use href="#i-expand"/></svg><span>Экран</span></button>
           </div>
           <div id="stickerTray" class="sticker-tray" role="dialog" aria-label="Стикеры" hidden></div>
+          <div id="soundTray" class="sticker-tray sound-tray" role="dialog" aria-label="Звуки зала" hidden></div>
         </div>
         <p class="hall-fallback">3D-зал не поддерживается на этом устройстве. Попробуйте другой браузер.</p>
       </div>
@@ -235,7 +252,7 @@
     <section id="notesView" class="page" hidden>
       <header class="top">
         <div class="top-text">
-          <h1>Заметки</h1>
+          <h1>Цитаты и заметки</h1>
           <p id="notesSub" class="count"></p>
         </div>
         <div class="top-actions">
@@ -244,8 +261,20 @@
         </div>
       </header>
       <div class="page-body">
+        <div id="dailyQuote"></div>
         <div id="allNotesSeg" class="seg small">
-          <button data-kind="" class="on">Все</button><button data-kind="quote">Цитаты</button><button data-kind="note">Заметки</button>
+          <button data-kind="quote" class="on">Цитаты</button><button data-kind="note">Заметки</button>
+        </div>
+        <div id="quoteBlock" class="quote-block">
+          <div class="quote-head">
+            <div id="quoteTools" class="quote-tools" hidden>
+              <label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="quoteSearch" type="search" placeholder="Поиск по цитатам" aria-label="Поиск по цитатам" autocomplete="off" spellcheck="false"></label>
+              <select id="quoteBook" aria-label="Книга"></select>
+              <select id="quoteSort" aria-label="Сортировка"><option value="date:-1">Сначала новые</option><option value="date:1">Сначала старые</option><option value="book:1">По книге</option><option value="book:-1">По книге, с конца</option><option value="page:1">По странице</option><option value="page:-1">По странице, с конца</option><option value="text:1">По алфавиту</option><option value="text:-1">По алфавиту, с конца</option></select>
+            </div>
+            <button id="quoteAdd" type="button" class="btn primary"><svg class="ic"><use href="#i-plus"/></svg><span>Добавить цитату</span></button>
+          </div>
+          <div id="quoteTable"></div>
         </div>
         <ul id="allNotes" class="notes-list all"></ul>
       </div>
@@ -328,6 +357,21 @@
           </button>
         </section>
         <p id="idleNote" class="group-foot"></p>
+        <h3 class="group-title">Мои данные</h3>
+        <section class="group">
+          <button id="exportRow" type="button" class="cell">
+            <span class="tile teal"><svg class="ic"><use href="#i-download"/></svg></span>
+            <span class="cell-label">Скачать мои данные</span>
+            <span id="exportValue" class="cell-value">ZIP</span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+          <button id="deleteRow" type="button" class="cell danger">
+            <span class="tile red"><svg class="ic"><use href="#i-trash"/></svg></span>
+            <span class="cell-label">Удалить аккаунт</span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+        </section>
+        <p class="group-foot">В архиве — книги, фото, PDF, заметки и история чтения.</p>
       </div>
     </section>
 
@@ -336,7 +380,7 @@
       <button class="tab on" data-tab="shelf"><svg class="ic"><use href="#i-shelf"/></svg><span>Книги</span></button>
       <button class="tab" data-tab="hall"><svg class="ic"><use href="#i-hall"/></svg><span>Зал</span></button>
       <button id="addBtn" class="tab-add" aria-label="Добавить книгу"><svg class="ic"><use href="#i-plus"/></svg></button>
-      <button class="tab" data-tab="notes"><svg class="ic"><use href="#i-quote"/></svg><span>Заметки</span></button>
+      <button class="tab" data-tab="notes"><svg class="ic"><use href="#i-quote"/></svg><span>Цитаты</span></button>
       <button class="tab" data-tab="profile"><i id="tabAvatar" class="tab-av"></i><span>Профиль</span></button>
     </nav>
   </div>
@@ -422,6 +466,8 @@
           <button id="infoSave" type="button" class="btn primary" hidden><svg class="ic"><use href="#i-check"/></svg><span>Сохранить</span></button>
         </section>
 
+        <section id="pdfBox" class="vcard pdf-box"></section>
+
         <section class="vcard">
           <div class="vcard-head"><h3>На полке</h3></div>
         <div id="faceSeg" class="seg">
@@ -483,6 +529,70 @@
     </div>
   </div>
 
+  </div>
+
+  <div id="pdfReader" class="pdf-reader" role="dialog" aria-modal="true" aria-labelledby="prTitle" hidden>
+    <header class="pr-top">
+      <button id="prClose" type="button" class="pr-btn" aria-label="Закрыть книгу" title="Закрыть книгу"><svg class="ic"><use href="#i-close"/></svg></button>
+      <b id="prTitle"></b>
+      <span id="prTimer" class="pr-timer" hidden><svg class="ic"><use href="#i-clock"/></svg><span></span></span>
+      <button id="prToc" type="button" class="pr-btn" aria-label="Содержание" title="Содержание" hidden><svg class="ic"><use href="#i-list"/></svg></button>
+      <button id="prPaper" type="button" class="pr-btn" aria-label="Цвет страницы" title="Цвет страницы"><svg class="ic"><use href="#i-palette"/></svg></button>
+      <button id="prZoomOut" type="button" class="pr-btn" aria-label="Уменьшить" title="Уменьшить"><svg class="ic"><use href="#i-minus"/></svg></button>
+      <button id="prZoomIn" type="button" class="pr-btn" aria-label="Увеличить" title="Увеличить"><svg class="ic"><use href="#i-plus"/></svg></button>
+    </header>
+    <div id="prStage" class="pr-stage" tabindex="-1">
+      <div id="prSheet" class="pr-sheet"><canvas id="prCanvas"></canvas><div id="prText" class="textLayer"></div></div>
+    </div>
+    <i class="pr-spin" aria-hidden="true"></i>
+    <button id="prQuote" type="button" class="btn primary pr-quote" hidden><svg class="ic"><use href="#i-quote"/></svg><span>Сохранить цитату</span></button>
+    <button id="prDone" type="button" class="btn primary pr-done" hidden><svg class="ic"><use href="#i-check"/></svg><span>Отметить прочитанной</span></button>
+    <footer class="pr-bar">
+      <button id="prPrev" type="button" class="pr-btn" aria-label="Предыдущая страница"><svg class="ic"><use href="#i-back"/></svg></button>
+      <input id="prRange" type="range" min="1" max="1" value="1" aria-label="Страница">
+      <label class="pr-page"><input id="prPage" type="number" min="1" inputmode="numeric" aria-label="Номер страницы"><span id="prTotal"></span></label>
+      <button id="prNext" type="button" class="pr-btn next" aria-label="Следующая страница"><svg class="ic"><use href="#i-chev"/></svg></button>
+    </footer>
+  </div>
+  <div id="pdfJob" class="pdf-job" role="status" hidden><span></span><div><i></i></div><button id="pdfJobStop" type="button" aria-label="Отменить загрузку"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <input id="filePdf" type="file" accept="application/pdf,.pdf" hidden>
+
+  <div id="rewardSheet" class="overlay" hidden>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="rewardTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="rewardTitle">Награды</h2><p id="rewardSub" class="sub"></p></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="rewardBody" class="reward-body"></div>
+    </section>
+  </div>
+  <div id="quoteSheet" class="overlay" hidden>
+    <form id="quoteForm" novalidate class="sheet" role="dialog" aria-modal="true" aria-labelledby="quoteFormTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="quoteFormTitle"></h2>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <label class="form-line"><span>Книга</span><select id="quoteFormBook"></select></label>
+      <label class="form-line"><span>Цитата</span><textarea id="quoteFormText" rows="5" maxlength="5000" placeholder="Текст цитаты…"></textarea></label>
+      <label class="form-line short"><span>Страница</span><input id="quoteFormPage" type="number" min="1" inputmode="numeric"></label>
+      <button id="quoteFormSave" class="btn primary big" type="submit">Сохранить</button>
+    </form>
+  </div>
+  <div id="deleteSheet" class="overlay" hidden>
+    <form id="deleteForm" novalidate class="sheet" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <h2 id="deleteTitle">Удаление аккаунта</h2>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <p class="delete-lead">Навсегда удалятся книги, фото, PDF, заметки, цитаты, награды и статистика. Клубы с другими участниками перейдут к одному из них.</p>
+      <p class="delete-lead">Перед удалением можно скачать свои данные в профиле.</p>
+      <label class="form-line"><span id="deleteLabel"></span><input id="deleteInput" maxlength="254" autocapitalize="off" spellcheck="false" aria-describedby="deleteErr"></label>
+      <small id="deleteErr" class="field-error" role="alert" hidden></small>
+      <button id="deleteSubmit" class="btn danger big" type="submit">Удалить аккаунт</button>
+    </form>
   </div>
 
   <div id="menu" class="overlay" hidden>
@@ -655,9 +765,41 @@
   </div>
   <div id="toast" class="toast" role="status" hidden></div>
 
+  <script src="/i18n/kk.js"></script>
+  <script src="/i18n/kk-features.js"></script>
   <script src="/i18n.js"></script>
   <script src="/imaging.js"></script>
   <script src="/stickers.js"></script>
-  <script src="/app.js"></script>
+  <script src="/js/core.js"></script>
+  <script src="/js/ui.js"></script>
+  <script src="/js/sync.js"></script>
+  <script src="/js/settings.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/shelves.js"></script>
+  <script src="/js/nav.js"></script>
+  <script src="/js/camera.js"></script>
+  <script src="/js/viewer.js"></script>
+  <script src="/js/pdf-file.js"></script>
+  <script src="/js/pdf-reader.js"></script>
+  <script src="/js/notes.js"></script>
+  <script src="/js/quotes-data.js"></script>
+  <script src="/js/quotes.js"></script>
+  <script src="/js/profile.js"></script>
+  <script src="/js/account.js"></script>
+  <script src="/js/session.js"></script>
+  <script src="/js/hall-socket.js"></script>
+  <script src="/js/hall-room.js"></script>
+  <script src="/js/hall-seats.js"></script>
+  <script src="/js/hall-scene.js"></script>
+  <script src="/js/hall-walk.js"></script>
+  <script src="/js/hall-stickers.js"></script>
+  <script src="/js/hall-sound.js"></script>
+  <script src="/js/hall-panel.js"></script>
+  <script src="/js/hall-reader.js"></script>
+  <script src="/js/hall-stats.js"></script>
+  <script src="/js/rewards.js"></script>
+  <script src="/js/clubs.js"></script>
+  <script src="/js/push.js"></script>
+  <script src="/js/boot.js"></script>
 </body>
 </html>

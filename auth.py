@@ -112,6 +112,9 @@ def _start_session(request: Request, response: Response, user_id: str) -> None:
         COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=https, path="/"
     )
 
+def delete_mode(user: dict) -> str:
+    return "password" if user.get("password_hash") and not GOOGLE_CLIENT_ID else "email"
+
 def _public(user: dict) -> dict:
     return {
         **{k: user.get(k) or "" for k in ("id", "email", "name", "picture", "character")},
@@ -120,6 +123,7 @@ def _public(user: dict) -> dict:
         "notify_clubs": user.get("notify_clubs", True),
         "shelf_style": user.get("shelf_style") or "classic",
         "has_password": bool(user.get("password_hash")),
+        "delete_with": delete_mode(user),
     }
 
 def _new_user(email: str, name: str, **extra) -> dict:
