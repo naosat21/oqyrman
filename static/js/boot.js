@@ -23,7 +23,7 @@ async function enterApp() {
 }
 
 function takeRoute() {
-  const m = location.hash.match(/^#(hall|club|join|home|read)(?:=([^&]*))?$/);
+  const m = location.hash.match(/^#(hall|club|join|home|read|class|task)(?:=([^&]*))?$/);
   if (!m) return null;
   history.replaceState(null, '', location.pathname + location.search);
   return { kind: m[1], value: m[2] || '' };
@@ -42,6 +42,11 @@ function routeHash(route = takeRoute()) {
   if (route.kind === 'join') return INVITE_RE.test(route.value) ? joinFlow(route.value) : toast(t('Ссылка-приглашение недействительна'), { ok: false });
   if (route.kind === 'home') return INVITE_RE.test(route.value) || !route.value ? openHome(route.value || null) : toast(t('Комната закрыта или ссылка устарела'), { ok: false });
   if (route.kind === 'read') return CLUB_RE.test(route.value) ? openCoread(route.value) : undefined;
+  if (route.kind === 'task') return CLUB_RE.test(route.value) ? openTask(route.value) : undefined;
+  if (route.kind === 'class') {
+    if (CLUB_RE.test(route.value)) loadClubs().then(() => (clubs.some((c) => c.id === route.value) ? openClassroom(route.value) : toast(t('Класс не найден'), { ok: false })));
+    return;
+  }
   showView('hall');
   if (route.kind === 'club' && CLUB_RE.test(route.value)) {
     if (clubs.some((c) => c.id === route.value)) enterSpace(route.value);

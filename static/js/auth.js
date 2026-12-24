@@ -5,6 +5,7 @@ let authMode = 'login', authConfig = null;
 async function showAuth() {
   me = null;
   leaveHome(false);
+  Object.assign(cl, { id: null, data: null, tasks: [], waiting: [] });
   clearInterval(idle.timer);
   closePdfReader();
   closeSheets();

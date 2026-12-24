@@ -8,6 +8,7 @@ function showView(name) {
   if (name === 'notes') { renderAllNotes(); loadAllNotes(); }
   if (name === 'profile') { renderProfile(); renderPushRows(); }
   if (name === 'today') openToday();
+  if (name === 'class') loadClassroom();
   setTab(name);
   requestAnimationFrame(syncNavbar);
   if (name === 'hall') { ensureHall3D(); renderHall(); loadHallStats(); } else { setHallFull(false); closeReader(); closeStickers(); closeSoundTray(); setWalking(false); }
@@ -19,7 +20,7 @@ function showView(name) {
 }
 
 function setTab(name) {
-  const tab = name === 'home' ? 'hall' : name;
+  const tab = { home: 'hall', class: 'today' }[name] || name;
   $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === tab));
   placeLens();
 }
@@ -35,7 +36,7 @@ function placeLens() {
 const lensObserver = new ResizeObserver(placeLens);
 $$('.tabbar .tab').forEach((el) => lensObserver.observe(el));
 
-const VIEW_IDS = { today: 'todayView', home: 'homeView', shelf: 'shelfView', hall: 'hallView', notes: 'notesView', profile: 'profileView' };
+const VIEW_IDS = { today: 'todayView', home: 'homeView', shelf: 'shelfView', hall: 'hallView', notes: 'notesView', profile: 'profileView', class: 'classView' };
 const navbar = $('#navbar');
 let navFrame = 0;
 function syncNavbar() {
@@ -62,7 +63,7 @@ function closeOverlays() {
 }
 
 document.addEventListener('click', (e) => {
-  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet', 'clubSheet', 'rewardSheet', 'quoteSheet', 'deleteSheet', 'coreadSheet', 'cardSheet', 'recapSheet', 'welcomeSheet'].includes(e.target.id);
+  const backdrop = e.target.classList.contains('overlay') && !['dialog', 'finishDlg', 'menu', 'promptDlg', 'pwSheet', 'readerSheet', 'resetSheet', 'clubSheet', 'rewardSheet', 'quoteSheet', 'deleteSheet', 'coreadSheet', 'cardSheet', 'recapSheet', 'welcomeSheet', 'classSheet', 'classForm'].includes(e.target.id);
   if (e.target.closest('[data-close]') || backdrop) closeOverlays();
 });
 document.addEventListener('keydown', (e) => {

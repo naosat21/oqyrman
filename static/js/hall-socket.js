@@ -167,6 +167,9 @@ function onHallMessage(m) {
     case 'home_closed':
       homeClosed();
       break;
+    case 'class':
+      onClassEvent(m);
+      break;
     case 'club_post':
       onClubPost(m);
       break;

@@ -21,6 +21,7 @@ from schemas import (
     contains_identity,
 )
 
+OPERATOR = os.environ.get("DATA_OPERATOR", "").strip()[:300]  # who answers for personal data, shown in the class rules
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 COOKIE = "shelf_session"
@@ -36,7 +37,7 @@ RESET_INVALID = "Ссылка для сброса пароля недейств�
 router = APIRouter(prefix="/auth")
 email_fails = RateLimiter(limit=8, window=15 * 60)
 ip_fails = RateLimiter(limit=30, window=15 * 60)
-ip_signups = RateLimiter(limit=10, window=60 * 60)
+ip_signups = RateLimiter(limit=60, window=60 * 60)  # a whole class signs up from one school address
 password_fails = RateLimiter(limit=5, window=15 * 60)
 reset_ip_requests = RateLimiter(limit=5, window=60 * 60)
 reset_email_requests = RateLimiter(limit=3, window=60 * 60)
@@ -157,6 +158,7 @@ def config():
         "password_reset": mailer.ready and not GOOGLE_CLIENT_ID,
         "idle_minutes": int(SESSION_IDLE.total_seconds() // 60),
         "max_pdf_mb": MAX_PDF_BYTES // MB,
+        "operator": OPERATOR,
     }
 
 def _verify_google(credential: str) -> dict:

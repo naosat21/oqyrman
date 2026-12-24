@@ -7,7 +7,7 @@ function applyTheme(pref) {
   localStorage.setItem('theme', pref);
   const mode = pref === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : pref;
   document.documentElement.dataset.theme = mode;
-  $('meta[name="theme-color"]').content = mode === 'light' ? '#f5f3ee' : '#111318';
+  $('meta[name="theme-color"]').content = mode === 'light' ? '#f4ede1' : '#16120e';
   $('#themeValue').textContent = t(THEME_LABELS[pref] || THEME_LABELS.auto);
   $$('.theme-toggle').forEach((b) => {
     b.querySelector('use').setAttribute('href', mode === 'light' ? '#i-moon' : '#i-sun');
@@ -57,6 +57,8 @@ window.addEventListener('langchange', () => {
   renderAll();
   if (hm.on) renderHome();
   if (cr.data) renderCoread();
+  renderClassroom();
+  renderClassSheet();
   if (recapSheet.isOpen() && rc.data) { $('#recapName').textContent = recapName(); renderRecap(); }
   if (view === 'profile') renderProfile();
   if (vw.book) {

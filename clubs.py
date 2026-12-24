@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+import classroom
 import db
 from auth import current_user_id
 from hall import hall
@@ -13,6 +14,7 @@ from schemas import ClubIn, ClubJoin, InviteCode, PathId
 
 router = APIRouter(prefix="/clubs")
 invite_lookups = RateLimiter(limit=30, window=15 * 60)
+ip_lookups = RateLimiter(limit=400, window=15 * 60)  # a whole class joins from one school address
 NOT_FOUND = "Клуб не найден"
 BAD_INVITE = "Ссылка-приглашение недействительна"
 
@@ -26,13 +28,13 @@ def _code() -> str:
 
 
 def _limit(request: Request, user_id: str) -> None:
-    keys = (f"u:{user_id}", f"ip:{request.client.host if request.client else 'unknown'}")
-    retry = max(invite_lookups.retry_after(k) for k in keys)
+    ip = request.client.host if request.client else "unknown"
+    retry = max(invite_lookups.retry_after(user_id), ip_lookups.retry_after(ip))
     if retry:
         minutes = max(1, (retry + 59) // 60)
         raise HTTPException(429, f"Слишком много попыток. Попробуйте через {minutes} мин", headers={"Retry-After": str(retry)})
-    for key in keys:
-        invite_lookups.hit(key)
+    invite_lookups.hit(user_id)
+    ip_lookups.hit(ip)
 
 
 def _club(user_id: str, club_id: str) -> dict:
@@ -56,7 +58,8 @@ def list_clubs(user_id: str = Depends(current_user_id)):
 
 @router.post("", status_code=201)
 def create_club(data: ClubIn, user_id: str = Depends(current_user_id)):
-    club = {"id": str(uuid.uuid4()), "name": data.name, "owner_id": user_id, "invite_code": _code(), "created_at": _now()}
+    club = {"id": str(uuid.uuid4()), "name": data.name, "owner_id": user_id, "invite_code": _code(),
+            "kind": data.kind, "rules": classroom.check_rules(data.rules) if data.kind == "class" else None, "created_at": _now()}
     error = db.create_club(club)
     if error == "owned":
         raise HTTPException(409, "Можно создать не больше 10 клубов")
@@ -77,7 +80,12 @@ def preview_invite(code: InviteCode, request: Request, user_id: str = Depends(cu
 @router.post("/join")
 def join_club(data: ClubJoin, request: Request, user_id: str = Depends(current_user_id)):
     _limit(request, user_id)
-    status, club_id = db.join_club(data.code, user_id, _now())
+    consent = classroom.consent_of(data.consent) if data.consent else None
+    status, club_id = db.join_club(data.code, user_id, _now(), consent)
+    if status == "consent":
+        raise HTTPException(409, "Это класс. Сначала прочитайте его правила")
+    if status == "waiting":
+        return {"id": club_id, "waiting": True, "code": consent["code"]}
     if status == "missing":
         raise HTTPException(404, BAD_INVITE)
     if status == "full":

@@ -9,85 +9,85 @@
 @font-face { font-family: 'Literata'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(/fonts/literata-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 :root, :root[data-theme="dark"] {
-  --bg: #111318;
-  --glow: rgba(244, 184, 96, .09);
-  --surface: #1a1d24;
-  --surface-2: #242830;
-  --line: rgba(255, 255, 255, .075);
-  --field: #1f232a;
-  --field-line: rgba(255, 255, 255, .12);
-  --hi: rgba(255, 255, 255, .055);
-  --text: #f2ede5;
-  --muted: #a39c91;
+  --bg: #16120e;
+  --glow: rgba(244, 184, 96, .07);
+  --surface: #211b16;
+  --surface-2: #2d251e;
+  --line: rgba(255, 230, 200, .1);
+  --field: #1b1612;
+  --field-line: rgba(255, 230, 200, .15);
+  --hi: rgba(255, 230, 200, .05);
+  --text: #f4ecdf;
+  --muted: #b3a593;
   --accent: #f4b860;
   --accent-ink: #2a1a03;
   --accent-soft: rgba(244, 184, 96, .14);
   --danger: #ff7a6e;
   --ok: #74d6a8;
   --want: #b8a2ff;
-  --wall-1: #1f242d;
-  --wall-2: #161a21;
+  --wall-1: #2a221b;
+  --wall-2: #1e1813;
   --lamp: rgba(255, 196, 120, .16);
   --wood-1: #8a5e3c;
   --wood-2: #553826;
   --wood-side: #3a281c;
   --wood-hi: #4b3526;
   --shadow: rgba(0, 0, 0, .5);
-  --overlay: rgba(5, 6, 9, .62);
-  --glass: rgba(28, 31, 38, .78);
-  --g-fill: rgba(34, 38, 48, .46);
-  --g-fill-2: rgba(255, 255, 255, .055);
-  --g-strong: rgba(24, 27, 35, .74);
-  --g-stroke: rgba(255, 255, 255, .12);
-  --g-rim: rgba(255, 255, 255, .22);
-  --g-rim-lo: rgba(255, 255, 255, .04);
-  --g-sheen: rgba(255, 255, 255, .07);
-  --g-track: rgba(0, 0, 0, .22);
-  --g-shadow: 0 14px 34px -12px rgba(0, 0, 0, .6);
-  --amb-1: rgba(244, 170, 80, .2);
-  --amb-2: rgba(70, 150, 170, .16);
-  --amb-3: rgba(140, 100, 220, .14);
+  --overlay: rgba(10, 7, 5, .62);
+  --glass: rgba(33, 27, 22, .84);
+  --g-fill: #211b16;
+  --g-fill-2: rgba(255, 226, 190, .055);
+  --g-strong: rgba(35, 28, 23, .88);
+  --g-stroke: rgba(255, 230, 200, .12);
+  --g-rim: rgba(255, 235, 210, .07);
+  --g-rim-lo: rgba(0, 0, 0, 0);
+  --g-sheen: rgba(255, 235, 210, .025);
+  --g-track: rgba(0, 0, 0, .34);
+  --g-shadow: 0 10px 24px -16px rgba(0, 0, 0, .7);
+  --amb-1: rgba(244, 170, 80, .1);
+  --amb-2: rgba(0, 0, 0, 0);
+  --amb-3: rgba(0, 0, 0, 0);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #f5f3ee;
-  --glow: rgba(126, 196, 172, .26);
-  --surface: #ffffff;
-  --surface-2: #eeebe4;
-  --line: rgba(28, 40, 34, .1);
-  --field: #f4f1ea;
-  --field-line: rgba(28, 40, 34, .16);
+  --bg: #f4ede1;
+  --glow: rgba(255, 214, 150, .3);
+  --surface: #fffbf4;
+  --surface-2: #f1e8da;
+  --line: rgba(74, 50, 26, .12);
+  --field: #f8f1e5;
+  --field-line: rgba(74, 50, 26, .2);
   --hi: rgba(255, 255, 255, .9);
-  --text: #1d2420;
-  --muted: #6c726c;
+  --text: #2a2119;
+  --muted: #6f6253;
   --accent: #2a7766;
   --accent-ink: #ffffff;
   --accent-soft: rgba(42, 119, 102, .12);
   --danger: #cf463c;
   --ok: #2f8a5b;
   --want: #6a58cf;
-  --wall-1: #e9efe7;
-  --wall-2: #dde6db;
+  --wall-1: #f3e9d9;
+  --wall-2: #e6d8c2;
   --lamp: rgba(255, 246, 225, .7);
   --wood-1: #d2a26c;
   --wood-2: #a57240;
   --wood-side: #b58553;
   --wood-hi: #cc9c66;
-  --shadow: rgba(30, 48, 40, .14);
-  --overlay: rgba(18, 28, 24, .34);
-  --glass: rgba(255, 255, 255, .8);
-  --g-fill: rgba(255, 255, 255, .5);
-  --g-fill-2: rgba(255, 255, 255, .45);
-  --g-strong: rgba(255, 255, 255, .78);
-  --g-stroke: rgba(255, 255, 255, .75);
-  --g-rim: rgba(255, 255, 255, .95);
-  --g-rim-lo: rgba(28, 40, 34, .05);
-  --g-sheen: rgba(255, 255, 255, .5);
-  --g-track: rgba(28, 40, 34, .06);
-  --g-shadow: 0 14px 34px -14px rgba(30, 48, 40, .28);
-  --amb-1: rgba(120, 200, 172, .34);
-  --amb-2: rgba(255, 196, 150, .34);
-  --amb-3: rgba(170, 160, 240, .26);
+  --shadow: rgba(74, 50, 26, .14);
+  --overlay: rgba(40, 28, 16, .4);
+  --glass: rgba(255, 251, 244, .88);
+  --g-fill: #fffbf4;
+  --g-fill-2: rgba(130, 92, 48, .07);
+  --g-strong: rgba(255, 251, 244, .92);
+  --g-stroke: rgba(74, 50, 26, .14);
+  --g-rim: rgba(255, 255, 255, .8);
+  --g-rim-lo: rgba(0, 0, 0, 0);
+  --g-sheen: rgba(255, 255, 255, 0);
+  --g-track: rgba(74, 50, 26, .1);
+  --g-shadow: 0 10px 24px -18px rgba(74, 50, 26, .4);
+  --amb-1: rgba(255, 206, 140, .22);
+  --amb-2: rgba(0, 0, 0, 0);
+  --amb-3: rgba(0, 0, 0, 0);
   color-scheme: light;
 }
 :root {
@@ -215,7 +215,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.45; }
   border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer;
 }
 .chip b { font-weight: 700; opacity: .7; }
-.chip.on { background: var(--text); color: var(--bg); border-color: transparent; }
+.chip.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .chip i { width: 8px; height: 8px; border-radius: 50%; }
 .arrange-bar {
   position: sticky; top: calc(8px + env(safe-area-inset-top)); z-index: 6; max-width: 1060px;

@@ -15,6 +15,7 @@ function openToday() {
   renderTodayView();
   loadHallStats();
   loadReads();
+  loadTasks();
   loadAllNotes();
 }
 
@@ -27,6 +28,7 @@ function renderTodayView() {
   renderCovers();
   renderDailyQuote();
   renderTodayReads();
+  renderTodayClass();
   renderToday();
 }
 

@@ -13,6 +13,7 @@ async function openPdfReader(book) {
   Object.assign(pr, { book, page: book.page || 1, saved: book.page || 0, zoom: 1, outline: [], shown: [0, 0], find: '' });
   hide($('#toast'));
   book.opened_at = new Date().toISOString();
+  delete $('#prTalk').dataset.n;
   renderTalk();
   $('#prTitle').textContent = book.title || t('Без названия');
   const inHall = view === 'hall' && Boolean(hall3d) && matchMedia('(min-width: 900px)').matches;
@@ -299,7 +300,7 @@ function saveProgress() {
   if (!book.status) data.status = 'reading';
   Object.assign(book, data);
   if (data.status) { renderShelves(); if (vw.book === book) renderStatus(); }
-  api.patch(book.id, data).catch(() => { if (pr.book === book) pr.saved = 0; });
+  return api.patch(book.id, data).then(() => { if (pr.book === book) renderTalk(); }).catch(() => { if (pr.book === book) pr.saved = 0; });
 }
 
 function renderPrBar() {

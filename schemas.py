@@ -2,6 +2,7 @@ import base64
 import binascii
 import re
 import unicodedata
+from datetime import date
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -228,11 +229,27 @@ class ProfilePatch(Strict):
     shelf_style: ShelfStyle | None = None
     welcomed: bool | None = None
 
+RulesVersion = Annotated[str, StringConstraints(pattern=r"^20\d\d-\d\d-\d\d$")]
+FullName = Annotated[str, Field(max_length=200), AfterValidator(single_line), StringConstraints(min_length=3, max_length=80)]
+ConsentCode = Annotated[str, Path(pattern=r"^[A-Za-z0-9_\-]{32}$")]
+
 class ClubIn(Strict):
     name: ClubName
+    kind: Literal["club", "class"] = "club"
+    rules: RulesVersion | None = None
+
+class ConsentIn(Strict):
+    name: FullName
+    child: bool
+    rules: RulesVersion
 
 class ClubJoin(Strict):
     code: InviteCode
+    consent: ConsentIn | None = None
+
+class ParentConsent(Strict):
+    parent: FullName
+    rules: RulesVersion
 
 PostText = Annotated[str, Field(max_length=4000), AfterValidator(multi_line), AfterValidator(non_empty), StringConstraints(max_length=1500)]
 BookTitle = Annotated[str, Field(max_length=400), AfterValidator(single_line), AfterValidator(non_empty), StringConstraints(max_length=200)]
@@ -249,6 +266,38 @@ class ReadMine(Strict):
 
 class PostIn(Strict):
     text: PostText
+
+DueDate = Annotated[date, Field(ge=date(2020, 1, 1), le=date(2100, 1, 1))]
+Option = Annotated[str, Field(max_length=400), AfterValidator(single_line), AfterValidator(non_empty), StringConstraints(max_length=200)]
+Comment = Annotated[str, Field(max_length=2000), AfterValidator(multi_line), StringConstraints(max_length=500)]
+
+class TaskIn(Strict):
+    title: BookTitle
+    author: Line200 = ""
+    due_on: DueDate | None = None
+
+class QuestionIn(Strict):
+    percent: Percent
+    chapter: Line200 = ""
+    text: Annotated[str, Field(max_length=2000), AfterValidator(multi_line), AfterValidator(non_empty), StringConstraints(max_length=600)]
+    options: list[Option] | None = Field(None, min_length=2, max_length=6)
+    correct: Annotated[int, Field(ge=0, le=5)] | None = None
+
+    @model_validator(mode="after")
+    def _one_right_option(self):
+        if (self.options is None) != (self.correct is None) or (self.options and self.correct >= len(self.options)):
+            raise ValueError("отметьте правильный вариант")
+        if self.options and len(set(self.options)) != len(self.options):
+            raise ValueError("варианты не должны повторяться")
+        return self
+
+class AnswerIn(Strict):
+    choice: Annotated[int, Field(ge=0, le=5)] | None = None
+    text: PostText | None = None
+
+class AnswerCheck(Strict):
+    correct: bool
+    comment: Comment = ""
 
 class PlacedItem(Strict):
     item: HomeItem

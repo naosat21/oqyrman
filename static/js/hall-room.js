@@ -34,7 +34,7 @@ function renderSpaceTabs() {
   const current = clubs.find((c) => c.id === hall.club);
   nav.innerHTML = chip('', t('Общий зал'), icon('hall'))
     + `<button class="chip" data-home>${icon('home')}<span>${esc(t('Моя комната'))}</span></button>`
-    + clubs.map((c) => chip(c.id, c.name, icon('users'))).join('');
+    + clubs.map((c) => chip(c.id, c.name, icon(isClass(c) ? 'cap' : 'users'))).join('');
   $('#clubManage').hidden = !current;
   if (current) $('#clubManage').setAttribute('aria-label', t('Клуб «{name}»', { name: current.name }));
 }
@@ -47,7 +47,10 @@ $('#spaceTabs').onclick = async (e) => {
   enterSpace(b.dataset.space || null);
 };
 $('#clubAdd').onclick = () => { haptic(); clubMenu(); };
-$('#clubManage').onclick = () => hall.club && openClub(hall.club);
+$('#clubManage').onclick = () => {
+  const club = clubs.find((c) => c.id === hall.club);
+  if (club) (isClass(club) ? openClassroom : openClub)(club.id);
+};
 
 function renderRoomTabs() {
   renderSpaceTabs();

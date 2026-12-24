@@ -196,6 +196,52 @@ CREATE TABLE IF NOT EXISTS homes (
     items      JSONB NOT NULL DEFAULT '[]'
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS child BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE clubs ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'club' CHECK (kind IN ('club', 'class'));
+ALTER TABLE clubs ADD COLUMN IF NOT EXISTS rules TEXT;
+ALTER TABLE club_reads ADD COLUMN IF NOT EXISTS due_on DATE;
+ALTER TABLE club_read_members ADD COLUMN IF NOT EXISTS reminded BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS class_consents (
+    club_id     TEXT NOT NULL REFERENCES clubs (id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    full_name   TEXT NOT NULL,
+    child       BOOLEAN NOT NULL,
+    code        TEXT UNIQUE,
+    parent_name TEXT,
+    rules       TEXT NOT NULL,
+    created_at  TEXT COLLATE "C" NOT NULL,
+    given_at    TEXT COLLATE "C",
+    PRIMARY KEY (club_id, user_id),
+    CHECK (child = (code IS NOT NULL))
+);
+
+CREATE TABLE IF NOT EXISTS class_questions (
+    id         TEXT PRIMARY KEY,
+    read_id    TEXT NOT NULL REFERENCES club_reads (id) ON DELETE CASCADE,
+    percent    DOUBLE PRECISION NOT NULL CHECK (percent BETWEEN 0 AND 100),
+    chapter    TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL,
+    options    TEXT[],
+    correct    INTEGER,
+    created_at TEXT COLLATE "C" NOT NULL,
+    CHECK ((options IS NULL) = (correct IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS class_answers (
+    question_id TEXT NOT NULL REFERENCES class_questions (id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    choice      INTEGER,
+    text        TEXT,
+    correct     BOOLEAN,
+    comment     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (question_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS class_consents_user ON class_consents (user_id);
+CREATE INDEX IF NOT EXISTS class_questions_read ON class_questions (read_id, percent);
+CREATE INDEX IF NOT EXISTS class_answers_user ON class_answers (user_id);
 CREATE INDEX IF NOT EXISTS club_reads_club ON club_reads (club_id, created_at);
 CREATE INDEX IF NOT EXISTS club_read_members_user ON club_read_members (user_id);
 CREATE INDEX IF NOT EXISTS club_read_posts_read ON club_read_posts (read_id, created_at);
@@ -227,12 +273,18 @@ MAX_MEMBERSHIPS = 30
 MAX_CLUB_MEMBERS = 200
 MAX_PUSH_DEVICES = 10
 MAX_PAGE_LEAP = 40
+CONSENT_WAIT = timedelta(days=30)
 BOOK_FIELDS = ("title", "author", "scale", "facing", "status", "page", "pages")
 BOOK_COLS = ("id", "user_id", "shelf_id", "title", "author", "status", "position", "scale", "facing", "created_at")
 IMAGE_COLS = ("id", "book_id", "user_id", "kind", "image_path", "width", "height", "created_at")
 NOTE_COLS = ("id", "book_id", "user_id", "kind", "text", "page", "created_at", "updated_at")
 USER_COLS = ("id", "email", "name", "picture", "password_hash", "google_sub", "welcomed", "created_at")
+CONSENT_COLS = ("club_id", "user_id", "full_name", "child", "code", "rules", "created_at", "given_at")
 READING_COLS = ("id", "user_id", "book_id", "book_title", "book_author", "minutes", "tz_offset", "started_at", "ends_at", "status", "club_id", "seat")
+
+# Share of a book read by a member of a shared reading: m is club_read_members, b is the member's own copy.
+PROGRESS = """CASE WHEN b.status = 'read' THEN 100
+    WHEN b.page IS NOT NULL AND b.pages IS NOT NULL THEN LEAST(100, 100.0 * b.page / b.pages) ELSE m.percent END"""
 
 _pool: ConnectionPool | None = None
 
@@ -646,6 +698,8 @@ def set_layout(user_id: str, layout: list[tuple[str, list[str]]]) -> None:
 
 def delete_book(user_id: str, book_id: str) -> None:
     with connect() as conn:
+        conn.execute(f"UPDATE club_read_members m SET percent = {PROGRESS} FROM books b "
+                     "WHERE b.id = m.book_id AND b.user_id = %s AND b.id = %s", (user_id, book_id))
         conn.execute("DELETE FROM books WHERE user_id = %s AND id = %s", (user_id, book_id))
 
 
@@ -728,7 +782,7 @@ def set_reading_seat(session_id: str, seat: int) -> None:
 def active_readings() -> list[dict]:
     with connect() as conn:
         return conn.execute("""
-            SELECT r.*, u.name AS user_name, u.character AS user_character, u.gear AS user_gear
+            SELECT r.*, u.name AS user_name, u.child AS user_child, u.character AS user_character, u.gear AS user_gear
             FROM reading_sessions r JOIN users u ON u.id = r.user_id
             WHERE r.status = 'active' ORDER BY r.started_at
         """).fetchall()
@@ -795,7 +849,7 @@ def create_club(club: dict) -> str | None:
             return "owned"
         if counts["joined"] >= MAX_MEMBERSHIPS:
             return "joined"
-        _insert(conn, "clubs", ("id", "name", "owner_id", "invite_code", "created_at"), club)
+        _insert(conn, "clubs", ("id", "name", "owner_id", "invite_code", "kind", "rules", "created_at"), club)
         conn.execute(
             "INSERT INTO club_members (club_id, user_id, role, joined_at) VALUES (%s, %s, 'owner', %s)",
             (club["id"], club["owner_id"], club["created_at"]),
@@ -804,7 +858,7 @@ def create_club(club: dict) -> str | None:
 
 
 CLUB_SELECT = """
-    SELECT c.id, c.name, m.role, m.joined_at,
+    SELECT c.id, c.name, c.kind, m.role, m.joined_at,
            CASE WHEN m.role = 'owner' THEN c.invite_code END AS invite,
            (SELECT COUNT(*) FROM club_members x WHERE x.club_id = c.id) AS members
     FROM club_members m JOIN clubs c ON c.id = m.club_id
@@ -824,31 +878,69 @@ def get_club(user_id: str, club_id: str) -> dict | None:
 def club_preview(code: str, user_id: str) -> dict | None:
     with connect() as conn:
         return conn.execute(
-            "SELECT c.id, c.name, (SELECT COUNT(*) FROM club_members x WHERE x.club_id = c.id) AS members, "
+            "SELECT c.id, c.name, c.kind, (SELECT COUNT(*) FROM club_members x WHERE x.club_id = c.id) AS members, "
+            "(SELECT u.name FROM users u WHERE u.id = c.owner_id) AS owner, "
             "EXISTS (SELECT 1 FROM club_members x WHERE x.club_id = c.id AND x.user_id = %s) AS joined "
             "FROM clubs c WHERE c.invite_code = %s",
             (user_id, code),
         ).fetchone()
 
 
-def join_club(code: str, user_id: str, now: str) -> tuple[str, str | None]:
+def join_club(code: str, user_id: str, now: str, consent: dict | None = None) -> tuple[str, str | None]:
+    """A class needs a consent; a child becomes a member only after a parent gives it (see classroom.py)."""
     with connect() as conn:
-        club = conn.execute("SELECT id FROM clubs WHERE invite_code = %s FOR UPDATE", (code,)).fetchone()
+        club = conn.execute("SELECT id, kind FROM clubs WHERE invite_code = %s FOR UPDATE", (code,)).fetchone()
         if not club:
             return "missing", None
         if conn.execute(
             "SELECT 1 FROM club_members WHERE club_id = %s AND user_id = %s", (club["id"], user_id)
         ).fetchone():
             return "member", club["id"]
+        if club["kind"] == "class" and not consent:
+            return "consent", None
         _lock_user(conn, user_id)
-        if conn.execute("SELECT COUNT(*) AS n FROM club_members WHERE club_id = %s", (club["id"],)).fetchone()["n"] >= MAX_CLUB_MEMBERS:
+        drop_stale_consents(conn, club["id"])
+        if club_size(conn, club["id"], user_id) >= MAX_CLUB_MEMBERS:
             return "full", None
         if conn.execute("SELECT COUNT(*) AS n FROM club_members WHERE user_id = %s", (user_id,)).fetchone()["n"] >= MAX_MEMBERSHIPS:
             return "limit", None
+        if club["kind"] == "class":
+            waiting = consent["child"]
+            row = {**consent, "club_id": club["id"], "user_id": user_id, "created_at": now, "given_at": None if waiting else now}
+            conn.execute("DELETE FROM class_consents WHERE club_id = %s AND user_id = %s", (club["id"], user_id))
+            _insert(conn, "class_consents", CONSENT_COLS, row)
+            conn.execute("UPDATE users SET child = %s WHERE id = %s", (waiting, user_id))
+            if waiting:
+                return "waiting", club["id"]
         conn.execute(
             "INSERT INTO club_members (club_id, user_id, role, joined_at) VALUES (%s, %s, 'member', %s)", (club["id"], user_id, now)
         )
         return "joined", club["id"]
+
+
+def club_size(conn, club_id: str, except_user: str) -> int:
+    """Members and children who wait for a parent."""
+    return conn.execute(
+        "SELECT COUNT(*) AS n FROM (SELECT user_id FROM club_members WHERE club_id = %s "
+        "UNION SELECT user_id FROM class_consents WHERE club_id = %s) t WHERE user_id <> %s", (club_id, club_id, except_user),
+    ).fetchone()["n"]
+
+
+def drop_stale_consents(conn, club_id: str) -> None:
+    before = (datetime.now(timezone.utc) - CONSENT_WAIT).isoformat(timespec="milliseconds")
+    conn.execute("DELETE FROM class_consents WHERE club_id = %s AND given_at IS NULL AND created_at < %s", (club_id, before))
+
+
+def drop_member(conn, club_id: str, user_id: str) -> bool:
+    """Whoever leaves a class takes everything the class knew about them."""
+    gone = conn.execute("DELETE FROM club_members WHERE club_id = %s AND user_id = %s AND role = 'member'", (club_id, user_id)).rowcount
+    if not conn.execute("DELETE FROM class_consents WHERE club_id = %s AND user_id = %s", (club_id, user_id)).rowcount:
+        return gone == 1
+    conn.execute("DELETE FROM class_answers a USING class_questions q, club_reads r "
+                 "WHERE q.id = a.question_id AND r.id = q.read_id AND r.club_id = %s AND a.user_id = %s", (club_id, user_id))
+    conn.execute("DELETE FROM club_read_members m USING club_reads r WHERE r.id = m.read_id AND r.club_id = %s AND m.user_id = %s", (club_id, user_id))
+    conn.execute("UPDATE reading_sessions SET club_id = NULL WHERE club_id = %s AND user_id = %s AND status <> 'active'", (club_id, user_id))
+    return True
 
 
 def club_role(club_id: str, user_id: str) -> str | None:
@@ -880,9 +972,7 @@ def delete_club(club_id: str, owner_id: str) -> bool:
 
 def leave_club(club_id: str, user_id: str) -> bool:
     with connect() as conn:
-        return conn.execute(
-            "DELETE FROM club_members WHERE club_id = %s AND user_id = %s AND role = 'member'", (club_id, user_id)
-        ).rowcount == 1
+        return drop_member(conn, club_id, user_id)
 
 
 def club_members(club_id: str) -> list[dict]:
@@ -896,11 +986,8 @@ def club_members(club_id: str) -> list[dict]:
 
 def remove_member(club_id: str, owner_id: str, member_id: str) -> bool:
     with connect() as conn:
-        return conn.execute(
-            "DELETE FROM club_members m USING clubs c WHERE m.club_id = c.id AND c.id = %s AND c.owner_id = %s "
-            "AND m.user_id = %s AND m.role = 'member'",
-            (club_id, owner_id, member_id),
-        ).rowcount == 1
+        owned = conn.execute("SELECT 1 FROM clubs WHERE id = %s AND owner_id = %s", (club_id, owner_id)).fetchone()
+        return bool(owned) and drop_member(conn, club_id, member_id)
 
 
 PUSH_COLS = ("endpoint", "user_id", "session_hash", "p256dh", "auth", "lang", "created_at")
@@ -949,6 +1036,26 @@ def club_push_audience(club_id: str, exclude: list[str]) -> list[str]:
             (club_id, exclude),
         ).fetchall()
     return [r["user_id"] for r in rows]
+
+
+def due_tasks(first: str, last: str) -> list[dict]:
+    """Unfinished books of classes with a deadline in these days, for pupils who can get a notification."""
+    with connect() as conn:
+        return conn.execute(
+            "SELECT r.id, r.title, r.due_on, p.user_id, u.tz_offset FROM club_reads r "
+            "JOIN clubs c ON c.id = r.club_id AND c.kind = 'class' JOIN club_members p ON p.club_id = c.id AND p.role = 'member' "
+            "JOIN users u ON u.id = p.user_id AND u.notify_clubs LEFT JOIN club_read_members m ON m.read_id = r.id AND m.user_id = p.user_id "
+            "LEFT JOIN books b ON b.id = m.book_id WHERE r.due_on BETWEEN %s AND %s AND NOT COALESCE(m.reminded, FALSE) "
+            f"AND COALESCE({PROGRESS}, 0) < 99.5 AND EXISTS (SELECT 1 FROM push_subscriptions s WHERE s.user_id = p.user_id)", (first, last),
+        ).fetchall()
+
+
+def claim_task_reminder(task_id: str, user_id: str) -> bool:
+    with connect() as conn:
+        return conn.execute(
+            "INSERT INTO club_read_members (read_id, user_id, joined_at, reminded) VALUES (%s, %s, %s, TRUE) "
+            "ON CONFLICT (read_id, user_id) DO UPDATE SET reminded = TRUE WHERE NOT club_read_members.reminded", (task_id, user_id, _now()),
+        ).rowcount == 1
 
 
 def reminder_candidates() -> list[dict]:

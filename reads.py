@@ -1,7 +1,8 @@
 """Reading a book together in a club: everyone's progress and a discussion without spoilers.
 
 Members keep their own copies, so progress is a share of the book. The text of a message written further
-in the book than the viewer has read is never sent to them.
+in the book than the viewer has read is never sent to them. In a class nobody but the teacher sees the progress
+of others, so books of a class live in classroom.py.
 """
 import uuid
 
@@ -20,12 +21,10 @@ posting = RateLimiter(limit=40, window=10 * 60)
 MAX_READS = 10
 MAX_POSTS = 300
 
-PROGRESS = """CASE WHEN b.status = 'read' THEN 100
-    WHEN b.page IS NOT NULL AND b.pages IS NOT NULL THEN LEAST(100, 100.0 * b.page / b.pages) ELSE m.percent END"""
-
 
 def _member(conn, club_id: str, user_id: str) -> str:
-    row = conn.execute("SELECT role FROM club_members WHERE club_id = %s AND user_id = %s", (club_id, user_id)).fetchone()
+    row = conn.execute("SELECT m.role FROM club_members m JOIN clubs c ON c.id = m.club_id AND c.kind = 'club' "
+                       "WHERE m.club_id = %s AND m.user_id = %s", (club_id, user_id)).fetchone()
     if not row:
         raise HTTPException(404, "Клуб не найден")
     return row["role"]
@@ -33,7 +32,7 @@ def _member(conn, club_id: str, user_id: str) -> str:
 
 def _read(conn, read_id: str, user_id: str) -> dict:
     row = conn.execute(
-        "SELECT r.*, c.name AS club, m.role FROM club_reads r JOIN clubs c ON c.id = r.club_id "
+        "SELECT r.*, c.name AS club, m.role FROM club_reads r JOIN clubs c ON c.id = r.club_id AND c.kind = 'club' "
         "JOIN club_members m ON m.club_id = r.club_id AND m.user_id = %s WHERE r.id = %s",
         (user_id, read_id),
     ).fetchone()
@@ -44,7 +43,7 @@ def _read(conn, read_id: str, user_id: str) -> dict:
 
 def _readers(conn, read_ids: list[str]) -> list[dict]:
     return conn.execute(
-        f"SELECT m.read_id, m.user_id AS id, u.name, u.character, m.book_id, b.page, b.pages, {PROGRESS} AS percent "
+        f"SELECT m.read_id, m.user_id AS id, u.name, u.character, m.book_id, b.page, b.pages, {db.PROGRESS} AS percent "
         "FROM club_read_members m JOIN users u ON u.id = m.user_id JOIN club_reads r ON r.id = m.read_id "
         "JOIN club_members c ON c.club_id = r.club_id AND c.user_id = m.user_id "
         "LEFT JOIN books b ON b.id = m.book_id WHERE m.read_id = ANY(%s) ORDER BY percent DESC, m.joined_at",
@@ -92,7 +91,7 @@ def _post_api(p: dict, user_id: str, reached: float, owner: bool) -> dict:
 def my_reads(user_id: str = Depends(current_user_id)):
     with db.connect() as conn:
         reads = conn.execute(
-            "SELECT r.id, r.club_id, c.name AS club, r.title, r.author FROM club_reads r JOIN clubs c ON c.id = r.club_id "
+            "SELECT r.id, r.club_id, c.name AS club, r.title, r.author FROM club_reads r JOIN clubs c ON c.id = r.club_id AND c.kind = 'club' "
             "JOIN club_members m ON m.club_id = r.club_id AND m.user_id = %s ORDER BY r.created_at DESC", (user_id,),
         ).fetchall()
         readers = _readers(conn, [r["id"] for r in reads])

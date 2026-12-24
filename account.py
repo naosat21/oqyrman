@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 import auth
 import db
 import storage
+from csvsafe import cell
 from hall import hall
 from ratelimit import RateLimiter
 from schemas import AccountDelete
@@ -38,19 +39,21 @@ EXPORT_QUERIES = {
                   "WHERE m.user_id = %s ORDER BY m.joined_at",
     "club_posts": "SELECT r.title AS book, p.percent, p.text, p.created_at FROM club_read_posts p "
                   "JOIN club_reads r ON r.id = p.read_id WHERE p.user_id = %s ORDER BY p.created_at",
+    "class_consents": "SELECT c.name AS class, x.full_name, x.child, x.parent_name, x.rules, x.created_at, x.given_at "
+                      "FROM class_consents x JOIN clubs c ON c.id = x.club_id WHERE x.user_id = %s ORDER BY x.created_at",
+    "class_answers": "SELECT r.title AS book, q.chapter, q.text AS question, q.options[a.choice + 1] AS choice, a.text, a.correct, a.comment, "
+                     "a.created_at FROM class_answers a JOIN class_questions q ON q.id = a.question_id JOIN club_reads r ON r.id = q.read_id "
+                     "WHERE a.user_id = %s ORDER BY a.created_at",
+    "class_questions": "SELECT c.name AS class, r.title AS book, q.percent, q.chapter, q.text, q.options, q.correct, q.created_at "
+                       "FROM class_questions q JOIN club_reads r ON r.id = q.read_id JOIN clubs c ON c.id = r.club_id "
+                       "WHERE c.owner_id = %s ORDER BY q.created_at",
     "pages_by_day": "SELECT day::text AS day, pages FROM reading_days WHERE user_id = %s ORDER BY day",
     "room": "SELECT wall, floor, items FROM homes WHERE user_id = %s",
     "rewards": "SELECT item, earned_at FROM user_rewards WHERE user_id = %s ORDER BY earned_at",
     "notification_devices": "SELECT lang, created_at FROM push_subscriptions WHERE user_id = %s ORDER BY created_at",
 }
 PROFILE = ("id", "email", "name", "picture", "character", "daily_goal", "reminder_minute", "notify_clubs", "tz_offset",
-           "shelf_style", "gear", "created_at")
-
-
-def _cell(value) -> str:
-    """Spreadsheet programs run cells that start with these characters as formulas."""
-    text = "" if value is None else str(value)
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+           "shelf_style", "gear", "child", "created_at")
 
 
 def _quotes_csv(notes: list[dict], books: dict[str, dict]) -> str:
@@ -59,7 +62,7 @@ def _quotes_csv(notes: list[dict], books: dict[str, dict]) -> str:
     writer.writerow(["type", "text", "book", "author", "page", "created_at"])
     for n in notes:
         book = books.get(n["book_id"], {})
-        writer.writerow(_cell(v) for v in (n["kind"], n["text"], book.get("title"), book.get("author"), n["page"], n["created_at"]))
+        writer.writerow(cell(v) for v in (n["kind"], n["text"], book.get("title"), book.get("author"), n["page"], n["created_at"]))
     return "\ufeff" + out.getvalue()
 
 
@@ -129,10 +132,12 @@ def _confirm(user: dict, data: AccountDelete, token: str) -> None:
         raise HTTPException(403, "Для удаления выйдите и войдите заново, затем повторите")
 
 
-def _erase(user_id: str) -> list[str]:
-    """Deletes every row of the user and returns the keys of their files. Clubs with other members get a new owner."""
+def _erase(user_id: str) -> tuple[list[str], list[str]]:
+    """Deletes every row of the user and returns the keys of their files and their closed classes. Clubs with other members get a new owner."""
     with db.connect() as conn:
         conn.execute("SELECT 1 FROM users WHERE id = %s FOR UPDATE", (user_id,))
+        # A class goes away with its teacher: pupils must not inherit what it knows about children.
+        classes = [r["id"] for r in conn.execute("DELETE FROM clubs WHERE owner_id = %s AND kind = 'class' RETURNING id", (user_id,))]
         for club in conn.execute("SELECT id FROM clubs WHERE owner_id = %s FOR UPDATE", (user_id,)).fetchall():
             heir = conn.execute(
                 "SELECT user_id FROM club_members WHERE club_id = %s AND user_id <> %s ORDER BY joined_at LIMIT 1",
@@ -147,7 +152,7 @@ def _erase(user_id: str) -> list[str]:
         )]
         conn.execute("DELETE FROM books WHERE user_id = %s", (user_id,))
         conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
-    return keys
+    return keys, classes
 
 
 def _remove_files(keys: list[str]) -> None:
@@ -165,7 +170,9 @@ async def delete_account(data: AccountDelete, token: str | None = Cookie(None, a
     if not user:
         raise HTTPException(401, "Нужно войти")
     await run_in_threadpool(_confirm, user, data, token)
-    keys = await run_in_threadpool(_erase, user_id)
+    keys, classes = await run_in_threadpool(_erase, user_id)
+    for class_id in classes:
+        await hall.revoke(class_id, None)
     await hall.evict(user_id)
     await run_in_threadpool(_remove_files, keys)
     response = Response(status_code=204)

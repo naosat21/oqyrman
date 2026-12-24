@@ -29,6 +29,8 @@ TIMEOUT = 10
 REMINDER_WINDOW = 120
 REMINDER_TTL = 4 * 3600
 CLUB_TTL = 1800
+TASK_TTL = 6 * 3600
+TASK_HOURS = (17, 18, 19)
 CLUB_COOLDOWN = 30 * 60
 TICK = 60
 PURGE_EVERY = 3600
@@ -39,6 +41,10 @@ TEXTS = {
         "goal_body": "Сегодня прочитано {done} из {goal} мин. Самое время открыть книгу.",
         "club_title": "Клуб «{club}»",
         "club_body": "{name} читает «{book}». Присоединяйтесь!",
+        "task_title": "Новое задание",
+        "task_body": "«{club}»: прочитать «{book}».",
+        "due_title": "Срок — завтра",
+        "due_body": "Осталось дочитать «{book}».",
         "untitled": "Книга без названия",
         "anonymous": "Читатель",
     },
@@ -47,6 +53,10 @@ TEXTS = {
         "goal_body": "Бүгін оқылғаны: {done} / {goal} мин. Кітап ашатын уақыт келді.",
         "club_title": "«{club}» клубы",
         "club_body": "{name} «{book}» кітабын оқып отыр. Қосылыңыз!",
+        "task_title": "Жаңа тапсырма",
+        "task_body": "«{club}»: «{book}» кітабын оқу керек.",
+        "due_title": "Мерзімі — ертең",
+        "due_body": "«{book}» кітабын оқып бітіру керек.",
         "untitled": "Атауы жоқ кітап",
         "anonymous": "Оқырман",
     },
@@ -134,6 +144,17 @@ def _due_reminders(now: float) -> list[tuple[str, int, int]]:
     return due
 
 
+def _due_tasks(now: float) -> list[dict]:
+    """In the evening before the deadline, by the pupil's clock."""
+    today = datetime.fromtimestamp(now, timezone.utc).date()
+    due = []
+    for row in db.due_tasks((today - timedelta(days=1)).isoformat(), (today + timedelta(days=2)).isoformat()):
+        local = datetime.fromtimestamp(now, timezone.utc) - timedelta(minutes=row["tz_offset"])
+        if local.hour in TASK_HOURS and row["due_on"] == local.date() + timedelta(days=1) and db.claim_task_reminder(row["id"], row["user_id"]):
+            due.append(row)
+    return due
+
+
 class Notifier:
     def __init__(self) -> None:
         self.queue: asyncio.Queue | None = None
@@ -180,6 +201,11 @@ class Notifier:
                     self._enqueue(subs, lambda tx, d=done, g=goal: {
                         "title": tx["goal_title"], "body": tx["goal_body"].format(done=d, goal=g), "url": "/#hall", "tag": "goal",
                     }, REMINDER_TTL, "goal")
+                for row in await asyncio.to_thread(_due_tasks, time.time()):
+                    subs = await asyncio.to_thread(db.push_targets, [row["user_id"]])
+                    self._enqueue(subs, lambda tx, r=row: {
+                        "title": tx["due_title"], "body": tx["due_body"].format(book=r["title"][:120]), "url": f"/#task={r['id']}", "tag": f"task-{r['id']}",
+                    }, TASK_TTL, "task")
                 if time.monotonic() - purged >= PURGE_EVERY:
                     purged = time.monotonic()
                     now = datetime.now(timezone.utc)
@@ -189,6 +215,20 @@ class Notifier:
             except Exception:
                 log.exception("push scheduler failed")
             await asyncio.sleep(TICK - time.time() % TICK)
+
+    def new_task(self, club_id: str, teacher_id: str, book: str) -> None:
+        if self.queue is not None:
+            asyncio.create_task(self._new_task(club_id, teacher_id, book))
+
+    async def _new_task(self, club_id: str, teacher_id: str, book: str) -> None:
+        try:
+            club = await asyncio.to_thread(db.club_name, club_id)
+            subs = await asyncio.to_thread(db.push_targets, await asyncio.to_thread(db.club_push_audience, club_id, [teacher_id]))
+            self._enqueue(subs, lambda tx: {
+                "title": tx["task_title"], "body": tx["task_body"].format(club=club, book=book[:120]), "url": f"/#class={club_id}", "tag": f"class-{club_id}",
+            }, TASK_TTL, "task")
+        except Exception:
+            log.exception("class notification failed")
 
     def club_reading(self, club_id: str, reader_id: str, name: str, book: str, present: set[str]) -> None:
         if self.queue is not None:

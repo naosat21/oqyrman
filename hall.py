@@ -33,6 +33,12 @@ PAUSE_LIMIT = 600.0
 WEEK_DAYS = 7
 UNTITLED = "Книга без названия"
 ANONYMOUS = "Читатель"
+
+
+def shown_name(user: dict, space: str | None) -> str:
+    """Strangers in the common hall do not see the name of a child."""
+    return ANONYMOUS if user["child"] and not space else user["name"] or ANONYMOUS
+
 HOME = "home:"
 
 CLOSE_NORMAL = 1000
@@ -250,7 +256,7 @@ class Hall:
             reader = Reader(
                 session_id=row["id"],
                 user_id=row["user_id"],
-                name=row["user_name"] or ANONYMOUS,
+                name=shown_name({"name": row["user_name"], "child": row["user_child"]}, row["club_id"]),
                 character=row["user_character"],
                 book_id=row["book_id"],
                 book_title=row["book_title"],
@@ -551,7 +557,7 @@ class Hall:
             user = db.get_user(client.user_id)
             if not user:
                 return
-            stroller = Stroller(str(uuid.uuid4()), client.user_id, user["name"] or ANONYMOUS, user["character"], client.space, client.room, x, z, yaw, gear=user["gear"])
+            stroller = Stroller(str(uuid.uuid4()), client.user_id, shown_name(user, client.space), user["character"], client.space, client.room, x, z, yaw, gear=user["gear"])
             self.strollers[client.user_id] = stroller
             stroller.owner = client
             if reader:
@@ -666,7 +672,7 @@ class Hall:
         reader = Reader(
             session_id=str(uuid.uuid4()),
             user_id=client.user_id,
-            name=user["name"] or ANONYMOUS,
+            name=shown_name(user, client.space),
             character=user["character"],
             book_id=book_id,
             book_title=(book["title"] or UNTITLED)[:120],

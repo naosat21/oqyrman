@@ -27,7 +27,9 @@ from PIL import Image  # noqa: E402
 
 import account  # noqa: E402
 import auth  # noqa: E402
+import classroom  # noqa: E402
 import db  # noqa: E402
+import push  # noqa: E402
 import storage  # noqa: E402
 from main import app  # noqa: E402
 
@@ -52,9 +54,14 @@ def picture(fmt="PNG"):
 
 
 class Base(unittest.TestCase):
-    def user(self, name="Тест"):
+    def visitor(self):
+        """A browser without an account, on the same event loop as everyone else."""
         c = TestClient(app)
         c.portal = root.portal
+        return c
+
+    def user(self, name="Тест"):
+        c = self.visitor()
         c.email = f"{uuid.uuid4().hex}@example.com"
         r = c.post("/auth/register", json={"email": c.email, "password": PASSWORD, "name": name})
         self.assertEqual(r.status_code, 201, r.text)
@@ -78,6 +85,13 @@ class Base(unittest.TestCase):
             conn.execute(
                 "INSERT INTO reading_sessions (id, user_id, book_title, minutes, started_at, ends_at, finished_at, status) "
                 "VALUES (%s, %s, 'x', 15, %s, %s, %s, 'completed')", (str(uuid.uuid4()), user_id, when, when, when))
+
+    def wait(self, ws, kind):
+        for _ in range(30):
+            message = ws.receive_json()
+            if message["type"] == kind:
+                return message
+        self.fail(f"no {kind} message")
 
 
 class Pdf(Base):
@@ -180,13 +194,6 @@ class Rewards(Base):
             self.assertEqual(self.wait(wb, "join")["reader"]["gear"], ["pin"])
             a.put("/rewards/gear", json={"items": []})
             self.assertEqual(self.wait(wb, "gear")["gear"], [])
-
-    def wait(self, ws, kind):
-        for _ in range(30):
-            message = ws.receive_json()
-            if message["type"] == kind:
-                return message
-        self.fail(f"no {kind} message")
 
 
 class Account(Base):
@@ -345,6 +352,194 @@ class Together(Base):
         self.assertEqual(b.get(url).status_code, 404)
         self.assertEqual([r["name"] for r in a.get(url).json()["readers"]], ["A"])
         self.assertEqual(a.delete(url).status_code, 204)
+
+
+class Classroom(Base):
+    RULES = classroom.RULES
+
+    def school(self):
+        teacher = self.user("Учитель")
+        r = teacher.post("/clubs", json={"name": "7 Б", "kind": "class", "rules": self.RULES})
+        self.assertEqual(r.status_code, 201, r.text)
+        return teacher, r.json()
+
+    def join(self, club, name="Аян Серик", child=False, rules=None):
+        c = self.user("ник")
+        return c, c.post("/clubs/join", json={"code": club["invite"], "consent": {"name": name, "child": child, "rules": rules or self.RULES}})
+
+    def pupil(self, club, name="Аян Серик"):
+        c, r = self.join(club, name)
+        self.assertEqual((r.status_code, r.json()["kind"]), (200, "class"), r.text)
+        return c
+
+    def task(self, teacher, club, **fields):
+        r = teacher.post(f"/clubs/{club['id']}/tasks", json={"title": "Абай жолы", "due_on": "2026-12-31", **fields})
+        self.assertEqual(r.status_code, 201, r.text)
+        return f"/clubs/tasks/{r.json()['id']}"
+
+    def ask(self, teacher, task, percent=50, **fields):
+        r = teacher.post(task + "/questions", json={"percent": percent, "chapter": "Глава 3", "text": "Кто пришёл?", **fields})
+        self.assertEqual(r.status_code, 201, r.text)
+        return f"/clubs/questions/{next(q['id'] for q in r.json()['questions'] if q['percent'] == percent)}"
+
+    def test_a_child_waits_for_a_parent(self):
+        teacher, club = self.school()
+        c = self.user("Ребёнок")
+        self.assertEqual(c.post("/clubs/join", json={"code": club["invite"]}).status_code, 409)
+        self.assertEqual(self.join(club, rules="2020-01-01")[1].status_code, 409)
+        self.assertEqual(teacher.post("/clubs", json={"name": "x", "kind": "class"}).status_code, 409)
+        c, r = self.join(club, "Дана Ким", child=True)
+        self.assertTrue(r.json()["waiting"])
+        self.task(teacher, club)
+        self.assertEqual(c.get("/clubs").json(), [])
+        self.assertEqual(c.get("/clubs/tasks").json(), [])
+        self.assertEqual(c.get(f"/clubs/{club['id']}/class").status_code, 404)
+        self.assertEqual(c.get("/clubs/waiting").json()[0]["code"], r.json()["code"])
+        self.assertEqual([w["name"] for w in teacher.get(f"/clubs/{club['id']}/class").json()["waiting"]], ["Дана Ким"])
+        url, parent = "/consent/" + r.json()["code"], self.visitor()
+        page = parent.get(url)
+        self.assertEqual((page.json()["pupil"], page.json()["class"], page.headers["cache-control"]), ("Дана Ким", "7 Б", "no-store"))
+        self.assertNotIn("@example.com", page.text)
+        self.assertEqual(c.post(url, json={"parent": "Мама Ким", "rules": self.RULES}).status_code, 403)
+        self.assertEqual(parent.post(url, json={"parent": "x", "rules": self.RULES}).status_code, 422)
+        self.assertEqual(parent.post(url, json={"parent": "Мама Ким", "rules": self.RULES}).status_code, 200)
+        self.assertEqual(parent.post(url, json={"parent": "Другая", "rules": self.RULES}).status_code, 409)
+        self.assertEqual(len(c.get("/clubs/tasks").json()), 1)
+        row = teacher.get(f"/clubs/{club['id']}/class").json()
+        self.assertEqual((row["pupils"][0]["parent"], row["waiting"]), ("Мама Ким", []))
+        self.assertEqual(parent.delete(url).status_code, 204)
+        self.assertEqual(parent.get(url).status_code, 404)
+        self.assertEqual((c.get("/clubs").json(), teacher.get(f"/clubs/{club['id']}/class").json()["pupils"]), ([], []))
+        self.assertEqual(parent.get("/consent/" + "x" * 32).status_code, 404)
+
+    def test_questions_open_with_reading(self):
+        teacher, club = self.school()
+        a, b = self.pupil(club, "Аян"), self.pupil(club, "Бота")
+        task = self.task(teacher, club)
+        choice = self.ask(teacher, task, 50, options=["Абай", "Құнанбай"], correct=1)
+        written = self.ask(teacher, task, 80, text="Почему он ушёл?")
+        book = self.book(a, title="Абай жолы")
+        self.assertEqual(b.put(task + "/me", json={"book_id": book["id"]}).status_code, 404)
+        a.put(task + "/me", json={"book_id": book["id"]})
+        a.patch(f"/books/{book['id']}", json={"page": 30, "pages": 100})
+        for r in (a.get(task), a.get("/clubs/tasks"), a.get(f"/clubs/{club['id']}/class")):
+            self.assertNotIn("Кто пришёл", r.text)
+            self.assertNotIn("Құнанбай", r.text)
+        self.assertEqual(a.put(choice + "/answer", json={"choice": 1}).status_code, 409)
+        a.patch(f"/books/{book['id']}", json={"page": 60})
+        seen = a.get(task).json()["questions"]
+        self.assertEqual((seen[0]["text"], seen[0]["correct"], seen[1]["open"]), ("Кто пришёл?", None, False))
+        self.assertEqual(a.put(choice + "/answer", json={"text": "Абай"}).status_code, 422)
+        self.assertEqual(a.put(choice + "/answer", json={"choice": 5}).status_code, 422)
+        done = a.put(choice + "/answer", json={"choice": 0}).json()["questions"][0]
+        self.assertEqual((done["answer"]["correct"], done["correct"]), (False, 1))
+        self.assertEqual(a.put(choice + "/answer", json={"choice": 1}).status_code, 409)
+        self.assertEqual(teacher.put(choice, json={"percent": 1, "text": "x"}).status_code, 409)
+        a.patch(f"/books/{book['id']}", json={"page": 85})
+        self.assertEqual(a.put(written + "/answer", json={"text": "=СУММ(1)"}).status_code, 200)
+        data = teacher.get(f"/clubs/{club['id']}/class").json()
+        self.assertEqual([u["name"] for u in data["unchecked"]], ["Аян"])
+        cell = next(p for p in data["pupils"] if p["name"] == "Аян")["tasks"][task.rsplit("/")[-1]]
+        self.assertEqual(cell, {"percent": 85.0, "counted": True, "answered": 2, "right": 0, "unchecked": 1})
+        self.assertEqual(teacher.put(f"{written}/answers/{a.id}", json={"correct": False, "comment": "Подробнее"}).status_code, 204)
+        self.assertEqual(a.get(task).json()["questions"][1]["answer"]["comment"], "Подробнее")
+        self.assertEqual(a.put(written + "/answer", json={"text": "Он обиделся"}).status_code, 200)
+        self.assertEqual(teacher.put(f"{written}/answers/{a.id}", json={"correct": True}).status_code, 204)
+        self.assertEqual(a.put(written + "/answer", json={"text": "ещё"}).status_code, 409)
+        a.delete(f"/books/{book['id']}")
+        self.assertEqual(a.get(task).json()["percent"], 85.0)
+
+    def test_pupils_do_not_see_each_other(self):
+        teacher, club = self.school()
+        a, b, stranger = self.pupil(club, "Аян"), self.pupil(club, "Бота"), self.user("Чужой")
+        task = self.task(teacher, club)
+        question = self.ask(teacher, task, 0)
+        a.put(task + "/me", json={"percent": 77})
+        a.put(question + "/answer", json={"text": "секрет"})
+        secret = self.book(a, title="Личная книга")
+        a.post(f"/books/{secret['id']}/notes", json={"text": "Личное"})
+        for url in (task, "/clubs/tasks", f"/clubs/{club['id']}/class"):
+            text = b.get(url).text
+            for word in ("секрет", '"percent":77', a.id, "Аян"):
+                self.assertNotIn(word, text)
+        for url in (f"/clubs/{club['id']}/class", f"/clubs/{club['id']}/pupils/{a.id}", task):
+            text = teacher.get(url).text
+            self.assertIn("Аян", text)
+            for word in ("Личн", a.email, secret["id"], "book_id"):
+                self.assertNotIn(word, text)
+        for c, status in ((b, 403), (stranger, 404)):
+            for r in (c.get(f"/clubs/{club['id']}/report"), c.get(f"/clubs/{club['id']}/pupils/{a.id}"), c.delete(task), c.put(task, json={"title": "x"}),
+                      c.post(task + "/questions", json={"percent": 1, "text": "x"}), c.delete(question),
+                      c.put(f"{question}/answers/{a.id}", json={"correct": True}), c.post(f"/clubs/{club['id']}/tasks", json={"title": "x"})):
+                self.assertEqual(r.status_code, status, r.text)
+        self.assertEqual(stranger.get(task).status_code, 404)
+        self.assertEqual(stranger.put(question + "/answer", json={"text": "x"}).status_code, 404)
+        read = "/clubs/reads/" + task.rsplit("/")[-1]
+        self.assertEqual((b.get(read).status_code, b.get("/clubs/reads").json()), (404, []))
+        self.assertEqual(b.post(f"/clubs/{club['id']}/reads", json={"title": "x"}).status_code, 404)
+
+    def test_report_and_wrong_input(self):
+        teacher, club = self.school()
+        self.pupil(club, "=HYPERLINK(1)")
+        task = self.task(teacher, club, due_on="2026-01-01")
+        r = teacher.get(f"/clubs/{club['id']}/report?lang=ru")
+        self.assertIn("'=HYPERLINK(1);Абай жолы;;2026-01-01;0;не успевает", r.text)
+        for bad in ({"percent": 101, "text": "x"}, {"percent": 1, "text": ""}, {"percent": 1, "text": "x", "options": ["a", "b"]},
+                    {"percent": 1, "text": "x", "options": ["a", "b"], "correct": 2}, {"percent": 1, "text": "x", "options": ["a", "a"], "correct": 0},
+                    {"percent": 1, "text": "x", "correct": 0}):
+            self.assertEqual(teacher.post(task + "/questions", json=bad).status_code, 422, bad)
+        self.assertEqual(teacher.put(task, json={"title": "Новое", "due_on": "2027-01-01"}).json()["title"], "Новое")
+        self.assertEqual(teacher.post(f"/clubs/{club['id']}/tasks", json={"title": "x", "due_on": "завтра"}).status_code, 422)
+        self.assertEqual(teacher.put(task + "/me", json={"percent": 5}).status_code, 409)
+        self.assertEqual(teacher.delete(task).status_code, 204)
+
+    def test_leaving_erases_and_teacher_takes_the_class_away(self):
+        teacher, club = self.school()
+        a, b = self.pupil(club, "Аян"), self.pupil(club, "Бота")
+        task = self.task(teacher, club)
+        question = self.ask(teacher, task, 0)
+        for c in (a, b):
+            c.put(task + "/me", json={"percent": 40})
+            c.put(question + "/answer", json={"text": "ответ"})
+        with zipfile.ZipFile(io.BytesIO(a.post("/account/export").content)) as archive:
+            data = json.loads(archive.read("data.json"))
+        self.assertEqual((data["class_consents"][0]["full_name"], data["class_answers"][0]["text"]), ("Аян", "ответ"))
+        self.assertEqual(a.delete(f"/clubs/{club['id']}/members/{a.id}").status_code, 204)
+        count = lambda table, who: db_count(f"SELECT COUNT(*) AS n FROM {table} WHERE user_id = %s", who.id)
+        for table in ("club_members", "class_consents", "class_answers", "club_read_members"):
+            self.assertEqual((count(table, a), count(table, b)), (0, 1), table)
+        self.assertEqual(teacher.post("/account/delete", json={"password": PASSWORD}).status_code, 204)
+        self.assertEqual(b.get("/clubs").json(), [])
+        self.assertEqual(count("class_answers", b), 0)
+
+    def test_a_child_has_no_name_in_the_common_hall(self):
+        teacher, club = self.school()
+        c, r = self.join(club, child=True)
+        with teacher.websocket_connect("/ws/hall") as wt, c.websocket_connect("/ws/hall") as wc:
+            self.wait(wt, "room"), self.wait(wc, "room")
+            wc.send_json({"type": "walk", "x": 1, "z": 1, "yaw": 0})
+            self.assertEqual(self.wait(wt, "walk")["name"], "Читатель")
+            self.visitor().post("/consent/" + r.json()["code"], json={"parent": "Мама", "rules": self.RULES})
+            self.assertEqual(self.wait(wc, "class")["club"], club["id"])
+
+    def test_evening_reminder_comes_once(self):
+        teacher, club = self.school()
+        a = self.pupil(club)
+        tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+        task = self.task(teacher, club, due_on=tomorrow.isoformat())
+        with db.connect() as conn:
+            conn.execute("INSERT INTO push_subscriptions (endpoint, user_id, session_hash, p256dh, auth, created_at) VALUES (%s, %s, '', '', '', '')", (a.id, a.id))
+        evening = datetime.now(timezone.utc).replace(hour=18, minute=5).timestamp()
+        mine = lambda when: [r["title"] for r in push._due_tasks(when) if r["user_id"] == a.id]
+        self.assertEqual(mine(evening - 6 * 3600), [])
+        self.assertEqual((mine(evening), mine(evening)), (["Абай жолы"], []))
+        teacher.put(task, json={"title": "Абай жолы", "due_on": (tomorrow + timedelta(days=5)).isoformat()})
+        self.assertEqual(mine(evening), [])
+
+
+def db_count(sql, *args):
+    with db.connect() as conn:
+        return conn.execute(sql, args).fetchone()["n"]
 
 
 class Home(Rewards):

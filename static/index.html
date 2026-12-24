@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111318">
+  <meta name="theme-color" content="#16120e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/css/glass.css">
   <link rel="stylesheet" href="/css/features.css">
+  <link rel="stylesheet" href="/css/class.css">
   <link rel="stylesheet" href="/css/desktop.css">
 </head>
 <body>
@@ -192,6 +193,7 @@
           <button class="icon-btn theme-toggle" aria-label="Сменить тему"><svg class="ic"><use href="#i-moon"/></svg></button>
         </div>
       </header>
+      <section id="todayClass" class="class-cards today-class" aria-label="Задания" hidden></section>
       <div class="today-grid">
         <section id="todayBook" class="hero-card hero-book" aria-label="Книга"></section>
         <section id="todayGoal" class="hero-card" aria-label="Цель на день"></section>
@@ -205,6 +207,19 @@
           <button type="button" class="hero-link" data-go="rewards"><span class="tile amber"><svg class="ic"><use href="#i-medal"/></svg></span><b>Награды</b><small>За книги и серии</small><span id="todayNext" class="hero-next"></span></button>
         </nav>
       </div>
+    </section>
+
+    <section id="classView" class="page" hidden>
+      <header class="top">
+        <button id="classBack" type="button" class="icon-btn" aria-label="Назад"><svg class="ic"><use href="#i-back"/></svg></button>
+        <div class="top-text"><h1 id="classTitle">Класс</h1><p id="classSub" class="count"></p></div>
+        <div class="top-actions">
+          <button id="classAdd" type="button" class="btn primary" hidden><svg class="ic"><use href="#i-plus"/></svg><span>Дать книгу</span></button>
+          <button id="classHall" type="button" class="icon-btn" aria-label="Зал класса" title="Зал класса"><svg class="ic"><use href="#i-hall"/></svg></button>
+          <button id="classMore" type="button" class="icon-btn" aria-label="Настройки класса" title="Настройки класса"><svg class="ic"><use href="#i-more"/></svg></button>
+        </div>
+      </header>
+      <div id="classBody" class="class-body"></div>
     </section>
 
     <section id="homeView" class="hall" hidden>
@@ -389,6 +404,7 @@
         <section class="group">
           <button id="recapRow" type="button" class="cell"><span class="tile indigo"><svg class="ic"><use href="#i-chart"/></svg></span><span class="cell-label">Итоги месяца и года</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
           <button id="homeRow" type="button" class="cell"><span class="tile teal"><svg class="ic"><use href="#i-home"/></svg></span><span class="cell-label">Моя комната</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+          <button id="classRow" type="button" class="cell"><span class="tile violet"><svg class="ic"><use href="#i-cap"/></svg></span><span class="cell-label">Класс и кабинет учителя</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
           <button id="welcomeRow" type="button" class="cell"><span class="tile amber"><svg class="ic"><use href="#i-magic"/></svg></span><span class="cell-label">Знакомство с приложением</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
         </section>
         <h3 class="group-title">Уведомления</h3>
@@ -644,6 +660,26 @@
       <div id="coreadBody" class="coread-body"></div>
     </section>
   </div>
+  <div id="classSheet" class="overlay" hidden>
+    <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="classSheetTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="classSheetTitle"></h2><p id="classSheetSub" class="sub"></p></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <div id="classSheetBody" class="coread-body"></div>
+    </section>
+  </div>
+  <div id="classForm" class="overlay" hidden>
+    <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="classFormTitle">
+      <div class="grabber"></div>
+      <div class="sheet-head">
+        <div class="sheet-title"><h2 id="classFormTitle"></h2></div>
+        <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
+      </div>
+      <form id="classFormBody" class="coread-body class-form"></form>
+    </section>
+  </div>
   <div id="cardSheet" class="overlay" hidden>
     <section class="sheet tall-sheet" role="dialog" aria-modal="true" aria-labelledby="cardTitle">
       <div class="grabber"></div>
@@ -709,7 +745,7 @@
         <h2 id="deleteTitle">Удаление аккаунта</h2>
         <button type="button" class="icon-btn sheet-close" aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
-      <p class="delete-lead">Навсегда удалятся книги, фото, файлы, заметки, цитаты, награды и статистика. Клубы с другими участниками перейдут к одному из них.</p>
+      <p class="delete-lead">Навсегда удалятся книги, фото, файлы, заметки, цитаты, награды и статистика. Клубы с другими участниками перейдут к одному из них, а ваши классы закроются.</p>
       <p class="delete-lead">Перед удалением можно скачать свои данные в профиле.</p>
       <label class="form-line"><span id="deleteLabel"></span><input id="deleteInput" maxlength="254" autocapitalize="off" spellcheck="false" aria-describedby="deleteErr"></label>
       <small id="deleteErr" class="field-error" role="alert" hidden></small>
@@ -891,6 +927,7 @@
 
   <script src="/i18n/kk.js"></script>
   <script src="/i18n/kk-features.js"></script>
+  <script src="/i18n/kk-class.js"></script>
   <script src="/i18n.js"></script>
   <script src="/imaging.js"></script>
   <script src="/stickers.js"></script>
@@ -930,6 +967,9 @@
   <script src="/js/share-card.js"></script>
   <script src="/js/recap.js"></script>
   <script src="/js/reads.js"></script>
+  <script src="/js/class-rules.js"></script>
+  <script src="/js/classroom.js"></script>
+  <script src="/js/class-sheets.js"></script>
   <script src="/js/home.js"></script>
   <script src="/js/today.js"></script>
   <script src="/js/welcome.js"></script>

@@ -191,9 +191,14 @@ function onClubPost(m) {
   if (readerIsOpen()) return;
   toast(t('Новое сообщение: «{title}»', { title: m.title }), { label: t('Открыть'), action: () => openCoread(m.read) });
 }
-// The talk button in the reader is there when the open book is read together with someone.
+// The talk button in the reader is there when the open book is read together with someone or has questions from a teacher.
 function renderTalk() {
-  const read = pr.book && cr.list.find((r) => myPart(r)?.book_id === pr.book.id);
-  $('#prTalk').hidden = !read;
-  $('#prTalk').onclick = () => { haptic(); openCoread(read.id); };
+  const read = pr.book && cr.list.find((r) => myPart(r)?.book_id === pr.book.id), task = pr.book && readerTask(), button = $('#prTalk');
+  const label = t(task ? 'Вопросы учителя' : 'Обсуждение'), fresh = task && button.dataset.n !== undefined && task.n > +button.dataset.n;
+  button.hidden = !read && !task;
+  button.title = label;
+  button.setAttribute('aria-label', task?.n ? `${label}: ${task.n}` : label);
+  if (task) button.dataset.n = task.n; else delete button.dataset.n;
+  button.onclick = () => { haptic(); if (task) openTask(task.id); else openCoread(read.id); };
+  if (fresh) toast(t('Открылся вопрос по прочитанному'), { label: t('Ответить'), action: () => openTask(task.id) });
 }

@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import account
 import auth
+import classroom
 import clubs
 import db
 import files
@@ -50,7 +51,7 @@ app.add_exception_handler(RequestValidationError, validation_error)
 app.middleware("http")(security_headers)
 app.add_middleware(BodyLimit)
 app.add_middleware(RangeGuard)
-for module in (auth, hall, clubs, push, library, files, rewards, reads, home, recap, account):
+for module in (auth, hall, clubs, classroom, push, library, files, rewards, reads, home, recap, account):
     app.include_router(module.router)
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
